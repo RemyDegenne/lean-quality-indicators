@@ -1,0 +1,94 @@
+{
+  "id": "formal-papers-file-0014",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the definitions it depends on (levelWeightEnumerator and its _def lemma in Defs.lean). I looked for nontrivial reasoning that appears in more than one proof. I found two such patterns: the interval-reindexing induction behind the two private sum lemmas, and the unfolding of levelWeightEnumerator at level i ≥ 1 and evaluating it. I did not report the following. The generic pieces of the huge lema1j proof appear only once. Mathlib has a possible overlap with sum_range_succ_eq_zero_add_Icc, but that concerns duplicating library material, which this rubric excludes. The two Krawtchouk specialisations (unitBlock and discreteOrder) share only short routine rewrites. I have not compiled the proposed lemmas. The exact form of the evaluation lemma (eval₂ versus eval of map) is a design choice. Mathlib's Finset.sum_Ioc_consecutive was confirmed to exist.",
+  "findings": [
+    {
+      "declaration": "sum_Icc_prefixLevelCard / sum_Icc_suffixLevelCard",
+      "start_line": 544,
+      "end_line": 652,
+      "excerpt": "refine Finset.sum_bij (fun j _ ↦ prefixLevelCard P n + j) (fun j hj ↦ ?_)",
+      "problem": "The two private lemmas have the same inductive structure. Each splits Icc 1 (n+1) with insert and sum_insert. Each proves a `htop` block by a Finset.sum_bij shift j ↦ a + j from Icc 1 m onto an Ioc interval. Each then proves an `hunion` identity and an `hdisj` disjointness fact for two adjacent Ioc intervals, and finishes with sum_union. Only the endpoints differ (prefix versus suffix cumulative cards). About 40 lines of omega-heavy interval bookkeeping are written twice, and both copies must be maintained together.",
+      "proposed_change": "Add one helper, e.g. `lemma sum_Icc_add_eq_sum_Ioc {M} [AddCommMonoid M] (a m : ℕ) (f : ℕ → M) : ∑ j ∈ Finset.Icc 1 m, f (a + j) = ∑ w ∈ Finset.Ioc a (a + m), f w`. Prove it once with the sum_bij argument already used in `htop`. Then use Mathlib's `Finset.sum_Ioc_consecutive` for the splitting instead of the hand-written hunion/hdisj. Prefix case: the inductive step is `rw [Finset.sum_insert, ih, helper (prefixLevelCard P n) (levelCard P (n+1)) f]` plus the equation prefixLevelCard P (n+1) = prefixLevelCard P n + levelCard P (n+1) from `prefixLevelCard_succ`, and then one `sum_Ioc_consecutive` call, with Icc 1 N = Ioc 0 N. Suffix case: the same, using `hs : suffixLevelCard P n = suffixLevelCard P (n+1) + levelCard P (n+1)` to rewrite the helper's right endpoint, and `sum_Ioc_consecutive` with hle1 and hle2. Both lemmas would reduce to a few lines each.",
+      "benefit": "The reindexing and interval-splitting argument is proved once, and the two statements read as plain consequences of the level-cardinality recursions. Maintenance and review shrink, because only the cardinality recurrences differ.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2012/arxiv/1202.6409/Papers/arxiv_1202_6409/WeightDistribution.lean",
+          "declaration": "sum_Icc_suffixLevelCard",
+          "excerpt": "refine Finset.sum_bij (fun k _ ↦ suffixLevelCard P (n + 1) + k) (fun k hk ↦ ?_)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2012/arxiv/1202.6409/Papers/arxiv_1202_6409/WeightDistribution.lean",
+          "declaration": "sum_Icc_prefixLevelCard",
+          "excerpt": "rw [Nat.add_sub_cancel, htop, hunion, Finset.sum_union hdisj]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Algebra/BigOperators/Intervals.lean",
+          "declaration": "Finset.prod_Ioc_consecutive (additive form sum_Ioc_consecutive)",
+          "excerpt": "theorem prod_Ioc_consecutive (f : ℕ → M) {m n k : ℕ} (hmn : m ≤ n) (hnk : n ≤ k) :"
+        }
+      ]
+    },
+    {
+      "declaration": "krawtchoukWeightSum_zero (heval), lema1j (hLW), natCard_subcodeLevel_eq_sum_weightDistribution (hlevel)",
+      "start_line": 131,
+      "end_line": 138,
+      "excerpt": "rw [levelWeightEnumerator_def, ite_eq_right_iff.mpr (by omega), Polynomial.eval_finsetSum]",
+      "problem": "Three proofs separately unfold `levelWeightEnumerator` at a level i ≥ 1, discharge the `if i = 0` branch with omega, and push evaluation through the sum of monomials with a sum_congr and simp. The occurrences are `heval` (lines 131–138, at x = 1 over ℤ), `hLW` (lines 250–260, after mapping to ℂ and evaluating at qTransformRatio), and `hlevel` (lines 597–606, at x = 1 over ℤ). Each time the same fact is re-derived: the level enumerator evaluates to ∑_{j∈Icc 1 (levelCard P i)} A_{r_{i-1}+j} · x^{r_{i-1}+j}. The statements in the file even restate it each time.",
+      "proposed_change": "Prove one lemma next to the definition (or in this file): for a commutative ring R, x : R and 1 ≤ i, `(levelWeightEnumerator P π C i).eval₂ (Int.castRingHom R) x = ∑ j ∈ Finset.Icc 1 (levelCard P i), (posetBlockWeightDistribution P π (C : Set _) (prefixLevelCard P (i-1) + j) : R) * x ^ (prefixLevelCard P (i-1) + j)`. The proof is: rw levelWeightEnumerator_def, ite_eq_right_iff, eval₂_finset_sum, and per-term monomial eval simp. Then the ℤ-at-1 uses specialise with `x = 1` (the target has `.eval (1:ℤ)`, so state also an eval version or rewrite via `Polynomial.eval₂_eq_eval_map`/`Polynomial.map_id` as needed). The ℂ use specialises to `Polynomial.eval_map`. The three `have` blocks (`heval`, `hLW`, `hlevel`) then become one-line instantiations, with `simp` only for the `x = 1` cleanup.",
+      "benefit": "The level-polynomial unfolding is stated once and named. The long proofs of lema1j and the subcode-cardinality formula no longer inline the same rewrite chain, and the lemma is reusable by later results about levelWeightEnumerator.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2012/arxiv/1202.6409/Papers/arxiv_1202_6409/WeightDistribution.lean",
+          "declaration": "lema1j (hLW)",
+          "excerpt": "rw [levelWeightEnumerator_def, ite_eq_right_iff.mpr (by omega),\n          Polynomial.map_sum, Polynomial.eval_finsetSum]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2012/arxiv/1202.6409/Papers/arxiv_1202_6409/WeightDistribution.lean",
+          "declaration": "natCard_subcodeLevel_eq_sum_weightDistribution (hlevel)",
+          "excerpt": "rw [levelWeightEnumerator_def, ite_eq_right_iff.mpr (by omega), Polynomial.eval_finsetSum]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2012/arxiv/1202.6409/Papers/arxiv_1202_6409/Defs.lean",
+          "declaration": "levelWeightEnumerator_def",
+          "excerpt": "Polynomial.monomial (prefixLevelCard P (i - 1) + k)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 39641,
+    "cache_read_input_tokens": 80622,
+    "output_tokens": 5516,
+    "output_tokens_details": {
+      "thinking_tokens": 1585
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 39641
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1623367,
+  "duration_ms": 40335,
+  "turns": 6,
+  "attempts": 1,
+  "judged": "2026-12-07T17:30:00",
+  "unit": "file",
+  "source_sha256": "4a6a8e5a39978f760f29f46d57521d6d2df528f2e0edf0c439c0e0cb70ef572d",
+  "rubric": "repeated-proof-machinery"
+}

@@ -1,0 +1,89 @@
+{
+  "id": "formal-papers-file-0084",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the repeated blocks in the mod-101 verification (lines ~749–901) and in genericity_G1_RHat and genericity_G2. I confirmed the exact line ranges by reading them. I did not look for further shared helpers in the PaperLib or Mathlib sources. I skipped the hRg_ne/hRf_ne pair in genericity_G1_RHat and the hr2_0/hr4_0 pair in genericity_G2. They are parallel in shape, but they rely on different rewrite lemmas (toBivarG/evalFPoly versus toBivarF/evalGPoly), and the second pair differs in its pderiv degree bookkeeping. A shared lemma there would be harder to justify. Nothing was compiled, so the proposed lemmas are sketches to be type-checked.",
+  "findings": [
+    {
+      "declaration": "eval101_resG1Int_ne_zero / eval101_resF1Int_ne_zero / eval101_resFPolyInt_ne_zero (hbez blocks)",
+      "start_line": 758,
+      "end_line": 764,
+      "excerpt": "    have h0 := toPoly1_eq_zero_of_isZero bezout_G1_X1\n    rw [toPoly1_sub, toPoly1_add, toPoly1_mul, toPoly1_mul] at h0\n    have h1 : toPoly1 [1] = 1 := by simp [toPoly1, toPoly]\n    rw [h1] at h0\n    exact sub_eq_zero.mp h0",
+      "problem": "The same Bézout-certificate transfer is written out three times: in the G1 proof (758–764), the F1 proof (781–787) and the resFPoly proof (884–889). Each time a Boolean `pOps.isZero (pOps.sub (pOps.add (pOps.mul u a) (pOps.mul v b)) [1])` check is turned into the polynomial identity `toPoly1 u * toPoly1 a + toPoly1 v * toPoly1 b = 1`. The three blocks are identical apart from the names. The two resultant proofs at 749–793 then repeat the same pipeline: the degree facts hdQ/hdR and the final `resultant_ne_zero_of_bezout_and_deg` call.",
+      "proposed_change": "Add one private lemma next to `toPoly1_eq_zero_of_isZero`:\n`private theorem toPoly1_bezout_of_isZero {u v a b : Poly101} (h : pOps.isZero (pOps.sub (pOps.add (pOps.mul u a) (pOps.mul v b)) [1]) = true) : toPoly1 u * toPoly1 a + toPoly1 v * toPoly1 b = 1`.\nProof sketch: take `h0 := toPoly1_eq_zero_of_isZero h`, rewrite with `toPoly1_sub, toPoly1_add, toPoly1_mul, toPoly1_mul` and `toPoly1 [1] = 1` (use `toPoly1_one`, since `pOps.one = [1]` by `rfl`), then apply `sub_eq_zero.mp`.\nThe three uses become `have hbez := toPoly1_bezout_of_isZero bezout_G1_X1`, and likewise with `bezout_G1_Y1` and `bezout_G2_mod101`. The hypotheses are exactly those of the existing `bezout_*` theorems, so no import changes are needed.\nOptionally go one step further and state a lemma `resultant_ne_zero_of_isZero_bezout` over `Poly101`. It would take the check, together with the `getLast ≠ 0` and length facts for the two inputs, and return `(toPoly1 a).resultant (toPoly1 b) m n ≠ 0`. It would fold hdQ/hdR/hdq2/hdq4 and the final call into one line in each of the three theorems.",
+      "benefit": "This removes about 20 duplicated lines and one `toPoly1 [1] = 1` re-proof. The mod-101 certificate checks then read as one-line applications. Any change to the list representation, for example to `PolyOps.one`, is made in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.28785/Papers/arxiv_2607_28785/GenericityProofs.lean",
+          "declaration": "eval101_resF1Int_ne_zero",
+          "excerpt": "    have h0 := toPoly1_eq_zero_of_isZero bezout_G1_Y1\n    rw [toPoly1_sub, toPoly1_add, toPoly1_mul, toPoly1_mul] at h0"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.28785/Papers/arxiv_2607_28785/GenericityProofs.lean",
+          "declaration": "eval101_resFPolyInt_ne_zero",
+          "excerpt": "    have h0 := toPoly1_eq_zero_of_isZero bezout_G2_mod101\n    rw [toPoly1_sub, toPoly1_add, toPoly1_mul, toPoly1_mul] at h0"
+        }
+      ]
+    },
+    {
+      "declaration": "eval101_resFPolyInt_ne_zero (hr2_101, hr4_101, hq2_101, hq4_101)",
+      "start_line": 853,
+      "end_line": 870,
+      "excerpt": "    have hdet := toPoly_detList_sylvesterList pOps toPoly1 toPoly1_zero toPoly1_one\n      toPoly1_add toPoly1_neg toPoly1_mul (fun _ ↦ toPoly1_eq_zero_of_isZero) QB QgB 4 3\n    have hchk := toPoly1_eq_zero_of_isZero r2_mod101_check\n    rw [toPoly1_sub] at hchk\n    exact hdet.symm.trans (sub_eq_zero.mp hchk)",
+      "problem": "`hr2_101` and `hr4_101` repeat the same argument. After pushing the ring map through the resultant, each applies `toPoly_detList_sylvesterList` with a long, identical list of seven `toPoly1_*` arguments. It then converts the Boolean check `*_mod101_check` into `det = w * q` with `toPoly1_sub` and `sub_eq_zero`. `hq2_101` and `hq4_101` (876–883) then repeat the same cancellation: map `wMonic_mul_q*Loc`, rewrite with hw101/hr*_101/`toPoly1_mul`, and apply `mul_left_cancel₀ hw_ne`. The G2 proof does the analogous thing over ℂ in `hq2_0`/`hq4_0` (1229–1236).",
+      "proposed_change": "Add a private lemma that packages the Sylvester-determinant check:\n`private theorem resultant_toPoly2_eq_of_check {P Q : Bivar101} {m n : ℕ} {w r : Poly101} (h : pOps.isZero (pOps.sub (detList pOps (m+n) (sylvesterList pOps P Q m n)) (pOps.mul w r)) = true) : (toPoly2 P).resultant (toPoly2 Q) m n = toPoly1 (pOps.mul w r)`.\nProof sketch: this is the body of `hdet`/`hchk` above. `toPoly2` is `toPoly toPoly1` by definition, so `toPoly_detList_sylvesterList pOps toPoly1 …` applies directly, followed by `toPoly1_sub` and `sub_eq_zero`.\nAfter the existing `rw` prefix, `hr2_101` is `exact resultant_toPoly2_eq_of_check r2_mod101_check` and `hr4_101` is the same with `r4_mod101_check`. The two `rw` prefixes differ in one `pderiv_map` and in the `QB`/`QfB` terms, so they stay in place.\nAlso add a cancellation lemma, for example `toPoly1_cancel_w`, that takes `hw101`, `hw_ne` and a product equation `wMonic * q = r` and returns `q.map ψ101 = toPoly1 q'`. It would serve `hq2_101` and `hq4_101`. Another version over `ℂ` could serve `hq2_0` and `hq4_0`.",
+      "benefit": "The long `toPoly_detList_sylvesterList` call, which is easy to get subtly wrong, appears once. The two near-identical 9-line blocks become one-liners. Adding or changing a certificate, such as another resultant check, would need only a new check theorem rather than a copy of the proof.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.28785/Papers/arxiv_2607_28785/GenericityProofs.lean",
+          "declaration": "eval101_resFPolyInt_ne_zero (hr4_101)",
+          "excerpt": "    have hchk := toPoly1_eq_zero_of_isZero r4_mod101_check\n    rw [toPoly1_sub] at hchk\n    exact hdet.symm.trans (sub_eq_zero.mp hchk)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.28785/Papers/arxiv_2607_28785/GenericityProofs.lean",
+          "declaration": "eval101_resFPolyInt_ne_zero (hq4_101)",
+          "excerpt": "    have hmul := congr_arg (Polynomial.map ψ101) wMonic_mul_q4Loc"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.28785/Papers/arxiv_2607_28785/GenericityProofs.lean",
+          "declaration": "toPoly_detList_sylvesterList",
+          "excerpt": "      (toPoly toR p).resultant (toPoly toR q) m n := by"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 45711,
+    "cache_read_input_tokens": 91978,
+    "output_tokens": 6041,
+    "output_tokens_details": {
+      "thinking_tokens": 1935
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 45711
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.18389729999999999,
+  "duration_ms": 44020,
+  "turns": 5,
+  "attempts": 1,
+  "judged": "2026-12-07T17:55:57",
+  "unit": "file",
+  "source_sha256": "ba54266a28d865975bddfddce85dc9d8c11dcc6d5aa4227e5d43c719ba6e35a2",
+  "rubric": "repeated-proof-machinery"
+}

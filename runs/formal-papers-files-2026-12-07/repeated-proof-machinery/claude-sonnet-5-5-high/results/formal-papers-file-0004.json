@@ -1,0 +1,136 @@
+{
+  "id": "formal-papers-file-0004",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and compared the repeated proof blocks across declarations. I checked the related uses in ExtremalMatrix.lean, Augmentation.lean, IrrationalExample.lean and MatrixConvergence.lean, and looked up Mathlib's Fintype.sum_of_injective. The proposed rewrites are sketches that I could not compile. Structural duplication between toMixedGraph and matrixGraph (the four routine proof fields), repeated `simp only [... dotProduct, mulVec ...]` unfoldings, and the symWeightedMat_symm / symWeightedMat_transpose pair are short or routine, so I did not report them.",
+  "findings": [
+    {
+      "declaration": "MixedAdjMatrix.sum_extend_zero / MixedAdjMatrix.quadForm_restrict",
+      "start_line": 652,
+      "end_line": 674,
+      "excerpt": "rw [← Finset.sum_subset (Finset.subset_univ _) hsupp, Finset.sum_map]",
+      "problem": "The same argument is carried out three times. The step is: `Function.extend f y 0` vanishes off the range of `f`, so a sum over `Fin r` collapses via `Finset.sum_subset` and `Finset.sum_map` to a sum over `Fin s`. `sum_extend_zero` does it once. `quadForm_restrict` does it twice, once for the outer sum and once for the inner sum. Each time it re-proves the vanishing fact (`hsupp`, `hzero`) from `Function.extend_apply'` and `Finset.mem_map`. The same private `sum_extend_zero` is also copied into MatrixConvergence.lean (line 130), because it is private. Mathlib already has `Fintype.sum_of_injective`, which states exactly this reduction.",
+      "proposed_change": "Prove the vanishing fact once, then use `Fintype.sum_of_injective` for all three sums.\n\n```lean\nprivate lemma extend_zero_of_notMem_range (f : Fin s ↪ Fin r) (y : Fin s → ℝ) {a : Fin r}\n    (ha : a ∉ Set.range f) : Function.extend f y 0 a = 0 :=\n  Function.extend_apply' _ _ _ fun h ↦ ha h\n\nprivate lemma sum_extend_zero (f : Fin s ↪ Fin r) (y : Fin s → ℝ) :\n    ∑ j, Function.extend f y 0 j = ∑ i, y i :=\n  (Fintype.sum_of_injective f f.injective y _\n    (fun _ ha ↦ extend_zero_of_notMem_range f y ha)\n    fun i ↦ (f.injective.extend_apply y 0 i).symm).symm\n```\n\nIn `quadForm_restrict`, after the two `rw [quadForm_eq_sum]`, apply `Fintype.sum_of_injective f f.injective _ _` for the outer sum. Its `h'` is `fun a ha ↦ by simp [extend_zero_of_notMem_range f y ha]`. For the inner sum, use the same lemma again with `fun b hb ↦ by simp [extend_zero_of_notMem_range f y hb]`. The pointwise goal is closed by `simp [f.injective.extend_apply]`. Move `sum_extend_zero` and `extend_zero_of_notMem_range` to a shared non-private location so MatrixConvergence.lean can reuse them instead of keeping its own copy.",
+      "benefit": "The extend-by-zero reduction is stated once and delegated to library API. `quadForm_restrict` loses its two copies of the `Finset.sum_subset`/`sum_map` plumbing. The duplicate private lemma in MatrixConvergence.lean can be removed.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.quadForm_restrict",
+          "excerpt": "rw [← Finset.sum_subset (Finset.subset_univ (Finset.univ.map f))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MatrixConvergence.lean",
+          "declaration": "sum_extend_zero",
+          "excerpt": "rw [← Finset.sum_subset (Finset.subset_univ _) hsupp, Finset.sum_map]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Algebra/BigOperators/Group/Finset/Basic.lean",
+          "declaration": "Fintype.prod_of_injective",
+          "excerpt": "(h' : ∀ i ∉ Set.range e, g i = 1) (h : ∀ i, f i = g (e i)) : ∏ i, f i = ∏ j, g j"
+        }
+      ]
+    },
+    {
+      "declaration": "MixedAdjMatrix.monotone_density / density_add_le / density_restrict_le",
+      "start_line": 596,
+      "end_line": 603,
+      "excerpt": "rcases Nat.eq_zero_or_pos r with rfl | hr",
+      "problem": "Three proofs of an upper bound `density ≤ c` share the same scaffolding. `monotone_density` (596–603), `density_add_le` (605–614) and `density_restrict_le` (676–687) each split on whether the size is `0`. In the empty case each rewrites with `density_fin_zero` and discharges `0 ≤ c`. In the positive case each applies `density_le_iff hr` and then proves the pointwise bound. `density_le_iff` needs `0 < r`, so every caller repeats this degenerate-case handling. `density_nonneg` also uses the split, but its goal is different.",
+      "proposed_change": "Add one lemma that is valid for all `r` when `0 ≤ c`:\n\n```lean\ntheorem density_le_of_forall (A : MixedAdjMatrix r) {ρ c : ℝ} (hc : 0 ≤ c)\n    (h : ∀ y : Fin r → ℝ, (∀ i, 0 ≤ y i) → ∑ i, y i = 1 → A.quadForm ρ y ≤ c) :\n    A.density ρ ≤ c := by\n  rcases Nat.eq_zero_or_pos r with rfl | hr\n  · rw [A.density_fin_zero]; exact hc\n  · exact (A.density_le_iff hr ρ c).mpr h\n```\n\nIt must come after `density_nonneg` is not required, since `hc` is a hypothesis. Then:\n- `monotone_density`: `intro ρ₁ ρ₂ hρ; exact A.density_le_of_forall (A.density_nonneg ρ₂) fun y hy0 hysum ↦ by nlinarith [...]`, keeping the existing `nlinarith` hints.\n- `density_add_le`: `hc` is `add_nonneg (A.density_nonneg ρ) hε`.\n- `density_restrict_le`: `hc` is `A.density_nonneg ρ`, applied to `(A.restrict f).density ρ ≤ A.density ρ`.\n\nTo avoid a forward reference, move `density_nonneg` before the new lemma. It only needs `density_fin_zero` and `quadForm_le_density`.",
+      "benefit": "The size-zero edge case is handled in one place, and the three proofs keep only their mathematical content. Later density bounds can reuse the helper without re-deriving that `density` is `0` for `r = 0`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.density_add_le",
+          "excerpt": "· rw [A.density_fin_zero, A.density_fin_zero]; linarith"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.density_restrict_le",
+          "excerpt": "· rw [(A.restrict f).density_fin_zero]; exact A.density_nonneg ρ"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.density_le_iff",
+          "excerpt": "theorem density_le_iff (hr : 0 < r) (A : MixedAdjMatrix r) (ρ c : ℝ) :"
+        }
+      ]
+    },
+    {
+      "declaration": "MixedAdjMatrix.matrixGraph_isContained_of_le / MixedAdjMatrix.matrixGraph_restrict_isContained",
+      "start_line": 262,
+      "end_line": 267,
+      "excerpt": "have hinj := sigma_castLE_injective (Embedding.refl (Fin r)) hxy",
+      "problem": "`matrixGraph_isContained_of_le` is the special case of `matrixGraph_restrict_isContained` with `f = Embedding.refl (Fin r)`. Its proof is a verbatim copy of the later theorem's proof: the same `hinj`, then `isContained_iff_exists_injective.mpr ⟨_, hinj, fun _ _ ⟨hne, hU⟩ ↦ Adj.of_undir ⟨fun h ↦ hne (hinj h), hU⟩, fun _ _ hD ↦ hD⟩`. The only difference is the embedding. Any change to the containment witness (for example to the `matrixGraph` definition) has to be made twice.",
+      "proposed_change": "State the general theorem once. Move the `restrict` definition and its simp lemmas, `sigma_castLE_injective` and `matrixGraph_restrict_isContained` ahead of the monotonicity result, or put them in an earlier section. Then derive the monotone version from it:\n\n```lean\ntheorem matrixGraph_isContained_of_le (A : MixedAdjMatrix r) {x y : Fin r → ℕ}\n    (hxy : ∀ i, x i ≤ y i) : A.matrixGraph x ⊑ₘ A.matrixGraph y := by\n  have hrefl : A.restrict (Embedding.refl (Fin r)) = A := by ext i j <;> rfl\n  simpa [hrefl] using A.matrixGraph_restrict_isContained (Embedding.refl (Fin r)) x y hxy\n```\n\nThe `ext i j <;> rfl` step is already used in the file to show `restrict` along `RelEmbedding.refl` is `A`. The `simpa [hrefl]` step may need a `rw [hrefl] at this`.",
+      "benefit": "The injective-map containment witness is proved once. The two theorems cannot drift apart, and the relation between size monotonicity and restriction becomes explicit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.matrixGraph_restrict_isContained",
+          "excerpt": "have hinj := sigma_castLE_injective f hxy"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.matrixGraph_restrict_isContained",
+          "excerpt": "⟨_, hinj, fun _ _ ⟨hne, hU⟩ ↦ Adj.of_undir ⟨fun h ↦ hne (hinj h), hU⟩, fun _ _ hD ↦ hD⟩"
+        }
+      ]
+    },
+    {
+      "declaration": "MixedAdjMatrix.not_isCondensed_zeroTwo (with density_zeroOne)",
+      "start_line": 786,
+      "end_line": 796,
+      "excerpt": "have h0 : zeroTwo.density ρ = 0 := le_antisymm",
+      "problem": "The proof that an all-zero matrix has density `0` is written twice. `density_zeroOne` does it for `zeroOne` (`le_antisymm` with `density_nonneg`, then `density_le_iff` and `simp [quadForm_eq_sum, symWeightedMat_apply]`). `not_isCondensed_zeroTwo` repeats it inline as `h0` for `zeroTwo`, with the same `simp` call plus `zeroTwo`. `zeroOne` and `zeroTwo` are also defined with identical field proofs, so every fact about zero matrices must be redone per size.",
+      "proposed_change": "Add a lemma for any matrix whose entries are all zero, for positive size or all sizes:\n\n```lean\ntheorem density_eq_zero_of_zero (A : MixedAdjMatrix r) (hU : ∀ i j, A.U i j = 0)\n    (hD : ∀ i j, A.D i j = 0) (ρ : ℝ) : A.density ρ = 0 :=\n  le_antisymm (A.density_le_of_forall le_rfl fun y _ _ ↦ by\n    simp [quadForm_eq_sum, symWeightedMat_apply, hU, hD]) (A.density_nonneg ρ)\n```\n\n`density_le_of_forall` is the helper from the previous finding. Alternatively, keep `density_le_iff` with the `0 < r` hypothesis. Then:\n- `density_zeroOne` becomes `zeroOne.density_eq_zero_of_zero (fun _ _ ↦ rfl) (fun _ _ ↦ rfl) ρ`.\n- `h0` in `not_isCondensed_zeroTwo` becomes `zeroTwo.density_eq_zero_of_zero (fun _ _ ↦ rfl) (fun _ _ ↦ rfl) ρ`.\n\nOptionally define a single `zero r : MixedAdjMatrix r` and set `zeroOne := zero 1` and `zeroTwo := zero 2`.",
+      "benefit": "The all-zero density computation is stated once and applies to any size. The witness proof loses its duplicated `simp`/`le_antisymm` block.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.density_zeroOne",
+          "excerpt": "rw [density_le_iff Nat.zero_lt_one]; intro y _ _; simp [quadForm_eq_sum, symWeightedMat_apply]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2210.12888/Papers/arxiv_2210_12888/MixedAdjMatrix.lean",
+          "declaration": "MixedAdjMatrix.not_isCondensed_zeroTwo",
+          "excerpt": "simp [quadForm_eq_sum, symWeightedMat_apply, zeroTwo]) (zeroTwo.density_nonneg ρ)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 46119,
+    "cache_read_input_tokens": 155648,
+    "output_tokens": 18206,
+    "output_tokens_details": {
+      "thinking_tokens": 6114
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 46119
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.3129423,
+  "duration_ms": 106541,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:27:19",
+  "unit": "file",
+  "source_sha256": "6c428b0e21d87b7c43a3f21c1bec67442d86a32b8d6596f36202876be98b15b8",
+  "rubric": "repeated-proof-machinery"
+}

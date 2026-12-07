@@ -1,0 +1,131 @@
+{
+  "id": "paperlib-file-0031",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I confirmed line numbers and excerpts for the repeated blocks with Read and Grep. I checked that setIntegral_withDensity_le_inv_mul_norm_sq is used elsewhere (SuperquadraticGap.lean:516, 534), so the file's own lemma cannot simply replace hA_le. I did not compile any of the proposed lemmas, so the sketches are untested. The proposed names are new lemmas, not existing API. I did not search Mathlib for pre-existing lemmas that would replace them. Other repetition is real but less compelling: the two L_lin/L_stiff linear-map constructions, and the ofReal/lintegral bookkeeping in the two cases of the main tail lemma.",
+  "findings": [
+    {
+      "declaration": "talenti_weighted_mass_tails_of_testFunction (hint_ball, hint_A, hint_mass, hint_grad), talenti_weighted_mass_int_tail_d1p0 (hint_mass_ψ, hintA)",
+      "start_line": 261,
+      "end_line": 267,
+      "excerpt": "(Continuous.integrable_of_hasCompactSupport\n        (hV_cont.mul (ψ.contDiff.continuous.pow 2))\n        (HasCompactSupport.of_support_subset_isCompact ψ.hasCompactSupport fun y hy ↦ by\n          by_contra hnot\n          exact hy (by simp [image_eq_zero_of_notMem_tsupport hnot]))).integrableOn",
+      "problem": "The same argument is repeated at least five times. A continuous function times ψ² is integrable because it has compact support. Support is contained in tsupport ψ, shown by `by_contra hnot; exact hy (by simp [image_eq_zero_of_notMem_tsupport hnot])`, and `Continuous.integrable_of_hasCompactSupport` is then applied. The copies are hint_mass (≈l.146), hint_ball (261), hint_A (423), hint_mass_ψ (1216) and hintA (1227). Only the continuous weight changes: V^(q-2), a constant, talentiMassWeight, or 1.",
+      "proposed_change": "Add a private lemma `integrable_mul_sq_testFunction {E} ... {g : E → ℝ} (hg : Continuous g) (ψ : 𝓓((⊤ : Opens E), ℝ)) : Integrable (fun y => g y * (ψ y)^2) volume`.\nProof sketch: `Continuous.integrable_of_hasCompactSupport (hg.mul (ψ.contDiff.continuous.pow 2)) (HasCompactSupport.of_support_subset_isCompact ψ.hasCompactSupport (fun y hy => by by_contra h; exact hy (by simp [image_eq_zero_of_notMem_tsupport h])))`.\nEach use then becomes `(integrable_mul_sq_testFunction hV_cont ψ).integrableOn`, or `... continuous_const ψ` for hint_A. hintA is the g = 1 case, after `one_mul`. The same support argument also appears in the compact-support check for the gradient at l.130.",
+      "benefit": "This removes roughly 25 duplicated lines. The two long proofs of the tail lemmas become easier to scan. If the test-function type changes, the support argument is fixed in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "talenti_weighted_mass_int_tail_d1p0 (hint_mass_ψ)",
+          "excerpt": "Continuous.integrable_of_hasCompactSupport\n      ((continuous_talentiMassWeight hp1 hq2).mul (ψ.contDiff.continuous.pow 2))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "talenti_weighted_mass_tails_of_testFunction (hint_A)",
+          "excerpt": "(continuous_const.mul (ψ.contDiff.continuous.pow 2))"
+        }
+      ]
+    },
+    {
+      "declaration": "talenti_weighted_mass_int_tail_d1p0 (hA_le) and setIntegral_withDensity_le_inv_mul_norm_sq",
+      "start_line": 1221,
+      "end_line": 1239,
+      "excerpt": "have h1 : w_min * ∫ y in closedBall (0 : E) 2 \\ ball 0 1, (ψ y) ^ 2 ≤\n        ∫ y in closedBall (0 : E) 2 \\ ball 0 1, talentiMassWeight n p y * (ψ y) ^ 2 := by",
+      "problem": "hA_le redoes the core argument of `setIntegral_withDensity_le_inv_mul_norm_sq` (l.638–677) for a different integrand. Both prove ∫_S f ≤ w_min⁻¹ ∫ w f when w ≥ w_min on S. Both use `integral_const_mul` plus `setIntegral_mono_on` for w_min * ∫_S f ≤ ∫_S w f. Both then use `setIntegral_le_integral` to get ∫_S w f ≤ ∫ w f. Both finish with `(le_inv_mul_iff₀ hw_pos).mpr (h1.trans h2)`. The existing lemma only covers the case where f = ‖h‖² for an Lp class h. For a test function, hA_le re-derives the argument by hand.",
+      "proposed_change": "Extract a lemma `setIntegral_le_inv_mul_integral_weight_mul {E} [MeasureSpace E] {S : Set E} (hS : MeasurableSet S) {w f : E → ℝ} {w_min : ℝ} (hw_pos : 0 < w_min) (hw_le : ∀ y ∈ S, w_min ≤ w y) (hf_nn : ∀ y, 0 ≤ f y) (hw_nn : ∀ y, 0 ≤ w y) (hf_int : IntegrableOn f S) (hwf_int : Integrable (fun y => w y * f y)) : ∫ y in S, f y ≤ w_min⁻¹ * ∫ y, w y * f y`.\nIts proof is the current h1/h2/`le_inv_mul_iff₀` chain, with f replacing ‖h y‖^2.\nUse it twice. In hA_le, take f = fun y => (ψ y)^2 and w = talentiMassWeight n p. In `setIntegral_withDensity_le_inv_mul_norm_sq`, take f = fun y => ‖h y‖^2, then rewrite with hnorm_v.\nThe hintA integrability goal can come from the helper in the previous finding.",
+      "benefit": "The inequality ∫_S f ≤ w_min⁻¹ ∫ w f is proved once. The two existing proofs shrink to the lines that differ: integrability and rewriting the norm. This also makes clear that the interior tail estimate and the norm-comparison lemma rely on the same principle.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "setIntegral_withDensity_le_inv_mul_norm_sq",
+          "excerpt": "have h1 : w_min * ∫ y in S, ‖h y‖ ^ 2 ∂volume ≤ ∫ y in S, w y * ‖h y‖ ^ 2 ∂volume := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "setIntegral_withDensity_le_inv_mul_norm_sq",
+          "excerpt": "exact (le_inv_mul_iff₀ hw_pos).mpr (h1.trans h2)"
+        }
+      ]
+    },
+    {
+      "declaration": "setIntegral_withDensity_le_inv_mul_norm_sq, memLp_two_withDensity_ofReal, talenti_weighted_mass_set_testFunction (hset_eq), exists_massOrthogonalityCLM (hpair_eq)",
+      "start_line": 648,
+      "end_line": 660,
+      "excerpt": "rw [integrable_withDensity_iff_integrable_smul₀' hw_meas.ennreal_ofReal.aemeasurable\n      (ae_of_all _ fun _ ↦ ENNReal.ofReal_lt_top)] at hsq_m",
+      "problem": "The file repeatedly converts a (set) integral against `volume.withDensity (ofReal ∘ w)` into the integral of `w * g` against `volume`. Each conversion has the same steps: a `*_withDensity_*_toReal_smul₀` lemma with the measurability and finiteness side goals, then `ENNReal.toReal_ofReal (hw_nn y)`, then `smul_eq_mul`, closed by `integral_congr_ae (ae_of_all …)`. It occurs in setIntegral_withDensity_le_inv_mul_norm_sq (integrable at l.650, integral at l.655), memLp_two_withDensity_ofReal (l.691, 700), hset_eq at l.1022, and hpair_eq at l.1413. Each copy re-supplies the side conditions and a pointwise cleanup.",
+      "proposed_change": "State two lemmas once, for measurable `w ≥ 0` on a measure μ: `integral_withDensity_ofReal_eq : ∫ y, g y ∂(μ.withDensity fun y => ENNReal.ofReal (w y)) = ∫ y, w y * g y ∂μ`, and a set-integral version with MeasurableSet S. Add an integrability iff: `Integrable g (μ.withDensity …) ↔ Integrable (fun y => w y * g y) μ`.\nProof sketch: apply `integral_withDensity_eq_integral_toReal_smul₀` and `integrable_withDensity_iff_integrable_smul₀'`, then `integral_congr_ae` or `Integrable.congr` with `toReal_ofReal` and `smul_eq_mul`.\nThe call sites then reduce to `rw [integral_withDensity_ofReal_eq …]`. In memLp_two_withDensity_ofReal the integrable and integral halves each become one rewrite.",
+      "benefit": "The measure-theoretic bookkeeping (ENNReal conversions, a.e. side goals) is done once. Each use site then shows the mathematical content, such as the weighted-L² identity, instead of repeated `toReal_ofReal`/`smul_eq_mul` boilerplate. Fixing the lemma statements later is also local.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "memLp_two_withDensity_ofReal",
+          "excerpt": "rw [hcongr1, integral_withDensity_eq_integral_toReal_smul₀\n    hw_meas.ennreal_ofReal.aemeasurable"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "talenti_weighted_mass_set_testFunction",
+          "excerpt": "rw [talentiMassMeasure, setIntegral_withDensity_eq_setIntegral_toReal_smul₀"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "exists_massOrthogonalityCLM (hpair_eq)",
+          "excerpt": "exact integral_withDensity_eq_integral_toReal_smul₀\n        (continuous_talentiMassWeight hp1 hq2).measurable.ennreal_ofReal.aemeasurable"
+        }
+      ]
+    },
+    {
+      "declaration": "talenti_weighted_mass_set_testFunction (hψ_val) and talenti_weighted_mass_testFunction_fst_sq (h2)",
+      "start_line": 1072,
+      "end_line": 1077,
+      "excerpt": "have h2 : (D1p0.sobolevEmbeddingL hexp\n      (D1p0.ofTestFunctionₗ volume ⊤ (ENNReal.ofReal p) ψ) : E → ℝ) =ᵐ[volume] (ψ : E → ℝ) := by\n    rw [D1p0.sobolevEmbeddingL_ofTestFunctionₗ ENNReal.ofReal_ne_top hexp]\n    have h := testFunctionLp_apply_ae (mu := volume) (Omega := ⊤)\n      (ENNReal.ofReal (sobolevConjugate n p)) ψ\n    exact (ae_restrict_iff' MeasurableSet.univ).mp h |>.mono fun _ hx ↦ hx trivial",
+      "problem": "The step showing that the Sobolev embedding of a test function agrees a.e. with ψ is copied verbatim. Lines 1008–1013 prove h2 inside talenti_weighted_mass_set_testFunction, and lines 1072–1077 do the same in talenti_weighted_mass_testFunction_fst_sq. The same restrict-to-⊤ conversion also appears in the gradient version at l.~1117 (`hg`).",
+      "proposed_change": "Add a private lemma `sobolevEmbeddingL_ofTestFunction_ae_eq {n p} (hp2 hpn) [Fact …] (ψ : 𝓓(⊤, ℝ)) : (D1p0.sobolevEmbeddingL hexp (D1p0.ofTestFunctionₗ volume ⊤ (ENNReal.ofReal p) ψ) : E → ℝ) =ᵐ[volume] ψ`, with the existing six-line proof. Both h2 blocks become `have h2 := sobolevEmbeddingL_ofTestFunction_ae_eq hp2 hpn ψ`. The gradient analogue `hg` could share a generic `ae_restrict_top_iff` helper.",
+      "benefit": "The facts about how test functions embed into D^{1,p}_0 are stated once. The two statements are shorter and easier to follow. The hq_fact/hexp setup then needs to be repeated less in the callers.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "talenti_weighted_mass_set_testFunction",
+          "excerpt": "rw [D1p0.sobolevEmbeddingL_ofTestFunctionₗ ENNReal.ofReal_ne_top hexp]\n      have h := testFunctionLp_apply_ae (mu := volume) (Omega := ⊤)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/SharpStability/SuperquadraticJet.lean",
+          "declaration": "talenti_weighted_mass_testFunction_snd_sq",
+          "excerpt": "exact (ae_restrict_iff' MeasurableSet.univ).mp h |>.mono fun _ hx ↦ hx trivial"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 61820,
+    "cache_read_input_tokens": 183023,
+    "output_tokens": 9065,
+    "output_tokens_details": {
+      "thinking_tokens": 2197
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 61820
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2635183,
+  "duration_ms": 60341,
+  "turns": 10,
+  "attempts": 1,
+  "judged": "2026-12-07T17:36:15",
+  "unit": "file",
+  "source_sha256": "06db964860e8bf8714c73cfecf383e86577fd9fcaf2e0bf54278a28084dae54d",
+  "rubric": "repeated-proof-machinery"
+}

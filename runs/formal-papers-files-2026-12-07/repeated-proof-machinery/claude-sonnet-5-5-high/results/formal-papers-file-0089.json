@@ -1,0 +1,105 @@
+{
+  "id": "formal-papers-file-0089",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file with a focus on repeated reasoning. I read the forward and backward induction proofs, the accAdd/accSub lemmas, and the two Lemma 3.7 proofs closely. I did not check the proposed shared lemmas by compiling them. The sketches use only declarations and hypotheses that already appear in the file. I did not inspect upstream CtrlCircuit definitions beyond what the proofs use. I skipped the small repetitions (the `have h := ... outputProb ...; change ...` prelude shared by `mvpvStageCircuit_true_of_eq` and `mvpvStageCircuit_true_of_ne`, and the `mvpvOps` countP lemmas) as too minor.",
+  "findings": [
+    {
+      "declaration": "compilePhaseQueryAlg_fwd / compilePhaseQueryAlg_bwd",
+      "start_line": 473,
+      "end_line": 714,
+      "excerpt": "have hmod : (4 * n * q + 2 * s + 1) % (4 * n) = 2 * s + 1 := by\n          rw [show 4 * n * q + 2 * s + 1 = 4 * n * q + (2 * s + 1) by omega,\n            Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]",
+      "problem": "The forward-phase and backward-phase proofs are two near-copies of one induction over the `2n` interleaved matFwd/matInv oracle steps. Both repeat the same machinery in the same shape. (1) They show that `(mvpvOps n T).get ⟨k, _⟩` is `matFwd` for even `k` and `matInv` for odd `k`, in `hget1` and `hget2` (509-513, 541-546, 625-630, 658-663). (2) They compute `(base + r) % (4*n)`, `/ 2`, `% 2` and the `≠ 0` / `≠ 4*n*T` side conditions, in the `hmod`, `hrne0`, `hrodd`, `hrdiv`, `hne0`, `hneEnd` blocks (519-529, 548-556, 636-645, 665-...). (3) They unfold `compilePhaseQueryAlg` with a long `simp only` list and rewrite `Fin` literals with `hfin`. (4) They apply a matFwd lemma and then a matInv lemma, and use `evalPrefix_congr`/`evalPrefix_succ` for the `2*(s+1) = (2*s+1)+1` index bookkeeping. Only the base offset (`4*n*q` vs `4*n*q+2*n`), the accumulator lemma (`accAdd` vs `accSub`) and the invariant differ. Any change to the step schedule in `compilePhaseQueryAlg.steps` must be made twice in about 100 lines of arithmetic.",
+      "proposed_change": "Add two private lemmas and use them in both proofs.\n\n(a) `mvpvOps_get (n T k) (hk : k < (mvpvOps n T).length) : (mvpvOps n T).get ⟨k, hk⟩ = if k % 2 = 0 then matFwd else matInv`. This is just the `List.getElem_ofFn` unfolding that `hget1` and `hget2` redo four times. It also gives `matFwd`/`matInv` forms by `omega`.\n\n(b) A generic 'one pair of steps' lemma for the compiled circuit. For `q < T` and `r = 2*s` with `s < n`, take `base = 4*n*q + 2*n*b`, where `b ∈ {0,1}` selects the phase. Suppose the prefix at `4*n*q + r` is `embedCol ⟨s,_⟩ a φ`. Then the prefix at `4*n*q + r + 1` is `embedColZm M ⟨s,_⟩ a' φ` with `a'` obtained by `accAdd` (phase 0) or `accSub` (phase 1). A second step then gives `embedCol ⟨s+1,_⟩ a' φ` when `s+1<n`. When `s+1 = n` it gives the phase-end hand-off (`phaseGate`, or the `liftU` plus `acceptFlipPerm` boundary). The proof sketch: the mod/div facts `(4nq+r+1)%(4n) = r+1` and `/2 = s` (or `n+s`) follow from `Nat.mul_add_mod` and `omega`, and are stated once. Then `simp only [compilePhaseQueryAlg, ...]` reduces the `steps` dite chain once to the `accAdd`/`accSub` and `setColSymm`/`setCol` permutations. `fwd` and `bwd` then reduce to the two accumulator-update identities `partialDot_succ` (and `ring` for the subtraction form) plus the phase-boundary cases, which stay local. Each induction `succ` case becomes one application of the lemma plus the `hpd` rewrite.",
+      "benefit": "This removes roughly 100 lines of duplicated, fragile index arithmetic and `Fin.ext` rewriting. The `% (4*n)` schedule logic would be stated once, next to `steps`, so a change to the schedule touches one lemma instead of two. The `fwd` and `bwd` proofs would show only the mathematical difference, namely adding versus subtracting `M i s * v s` into the accumulator.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2510.15721/Papers/arxiv_2510_15721/MvPV.lean",
+          "declaration": "compilePhaseQueryAlg_bwd",
+          "excerpt": "have hmod : (4 * n * q + 2 * n + 2 * s + 1) % (4 * n) = 2 * n + 2 * s + 1 := by\n          have : 4 * n * q + 2 * n + 2 * s + 1 = 4 * n * q + (2 * n + 2 * s + 1) := by omega\n          rw [this, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2510.15721/Papers/arxiv_2510_15721/MvPV.lean",
+          "declaration": "compilePhaseQueryAlg_fwd",
+          "excerpt": "simp only [mvpvOps, List.getElem_ofFn, List.get_eq_getElem]\n        have h2 : 4 * n * q + 2 * s = 2 * (2 * n * q + s) := by ring"
+        }
+      ]
+    },
+    {
+      "declaration": "noisy_quantum_mvpv and noisy_quantum_mvpv_oracle (error-probability bounds)",
+      "start_line": 1103,
+      "end_line": 1239,
+      "excerpt": "have hpow : (1 / 3 : ℝ) ^ L ≤ ε := one_third_pow_le_of_ceil_log hε",
+      "problem": "The two Lemma 3.7 proofs share the same final reasoning. (1) The prelude `htrue_eq`, `hfalse_eq`, `hpow` is identical (1103-1109 and 1180-1186). (2) The last two `calc` blocks are the same weighted-sum argument. For `z ≠ M *ᵥ v`, the repeated circuit has `P(true) ≤ (1/3)^L ≤ ε` and `P(true) + P(false) = 1`, via `sum_outputProb` and `Fintype.sum_bool`. Multiplying by nonnegative weights `w z` and summing over the filter gives `∑ w z * P(true) ≤ ε * ∑ w` and `(1-ε) * ∑ w ≤ ∑ w z * P(false)`. The weight is `A.outputProb M v z` in the first theorem (1121-1149) and `‖…ofLp (v,z)‖^2` in the second (1217-1239). Both proofs re-derive the per-`z` bounds `htrue_le` / `hfalse_ge` (1143-1146, 1235-1239) and the `Finset.sum_le_sum` / `sum_mul` / `mul_comm` plumbing. The matrix-query bound is also duplicated: `hstage`, `hcast`, `nlinarith [Nat.cast_nonneg (α := ℝ) L]` (1071-1078 and 1173-1178).",
+      "proposed_change": "Add public or private lemmas next to `mvpvRepeatCircuit_true_of_ne`.\n\n1. `mvpvRepeatCircuit_false_of_eq` (from `true_of_eq` and `sum_outputProb`: `outputProb … false = 0` when `M *ᵥ v = z`).\n\n2. `mvpvRepeatCircuit_false_ge (hε) (hne : M *ᵥ v ≠ z) (L) (hpow : (1/3)^L ≤ ε) : 1 - ε ≤ (mvpvRepeatCircuit hm hn z L).outputProb M v false`. The proof is `sum_outputProb` + `Fintype.sum_bool` + `mvpvRepeatCircuit_true_of_ne` + `linarith`.\n\n3. `weighted_error_bounds`. Take `w : (Fin n → F) → ℝ` with `w ≥ 0`, `y : Fin n → F`, and `p q : (Fin n → F) → ℝ` with `p z ≤ ε` and `1 - ε ≤ q z` for every `z ≠ y`. Then `∑ z ∈ univ.filter (· ≠ y), w z * p z ≤ ε * ∑ z ∈ univ.filter (· ≠ y), w z` and `(1 - ε) * ∑ … w z ≤ ∑ … w z * q z`. Prove it by `Finset.sum_le_sum`, `mul_le_mul_of_nonneg_left`, `Finset.mul_sum`.\n\n4. `repeat_matrixQueries_le_real (hm) (L)`, giving `(L * (4*n*(orRange n+orRange n)) : ℝ) ≤ 32*n*(√n+1)*L`.\n\n`noisy_quantum_mvpv` then instantiates `w := A.outputProb M v`, `p := fun z => (mvpvRepeatCircuit … z L).outputProb M v true`, `q := …false` and rewrites with `hout` and `hsum_ne`. `noisy_quantum_mvpv_oracle` instantiates `w := fun z => ‖(U.unitary (ket (v,0))).ofLp (v,z)‖^2` and rewrites with `hsum_err`. In both uses the weights are nonnegative (`outputProb_nonneg`, `sq_nonneg`).",
+      "benefit": "Each Lemma 3.7 proof reduces to its genuinely different part: the composition of circuits (`hout`) in one and the amplitude/error-state computation (`hsum_err`) in the other. The soundness/completeness bookkeeping then lives in one tested place. This makes the two theorems visibly parallel, and a fix to the `ε`/`1-ε` accounting needs to be made once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2510.15721/Papers/arxiv_2510_15721/MvPV.lean",
+          "declaration": "noisy_quantum_mvpv_oracle",
+          "excerpt": "have htrue_le : (mvpvRepeatCircuit hn hn z L).outputProb M v true ≤ ε :=\n              (mvpvRepeatCircuit_true_of_ne hn hn M v z L hne).trans hpow"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2510.15721/Papers/arxiv_2510_15721/MvPV.lean",
+          "declaration": "noisy_quantum_mvpv",
+          "excerpt": "have hfalse_ge : 1 - ε ≤ (mvpvRepeatCircuit hn hn z L).outputProb M v false := by\n              linarith"
+        }
+      ]
+    },
+    {
+      "declaration": "compilePhaseQueryAlg_accAdd / compilePhaseQueryAlg_accSub (also matFwd / matInv)",
+      "start_line": 311,
+      "end_line": 397,
+      "excerpt": "by_cases h1 : cm = true ∧ j = c ∧ zm = M i c ∧ vc = ⟨false, 0, 0⟩ ∧ out = true",
+      "problem": "`accAdd` and `accSub` have the same statement shape. Each is a permutation that shifts the accumulator by `±M i c * v c` on `embedColZm`. Their proofs are line-for-line the same: the same `by_cases h1`, the same `rcases … rfl` substitution, the same `hL`/`hR` non-membership proofs (a 6-component conjunction weakened to 5), and the same `simp only [hL, hR, ↓reduceIte]`. Only the sign and the `sub_eq_iff_eq_add` / `eq_sub_iff_add_eq` rewrite differ. `matFwd` and `matInv` (311-343) likewise repeat the same `ext`/`cases cm`/`by_cases hjc : j = c`/`subst` skeleton with `sub_eq_zero` versus `add_eq_right`. The paired lemmas must be edited in lockstep if the `embedColZm` condition changes. A condition change would also touch the 5-component projections `h.2.2.2.2.1`, which are easy to get wrong.",
+      "proposed_change": "Prove one parametric lemma over a sign or increment, for example `accShiftPerm (d : Fin m → F)`. For any `δ : F` with `acc ↦ acc + zm * δ`, state `permUnitary (accShiftPerm δ) (embedColZm M c a φ) = embedColZm M c (fun i => a i + M i c * δ) φ`. The lemma handles the case split and the weakening of the conjunction once. Then `accAdd` is the instance `δ = v c`, and `accSub` is the instance `δ = -(v c)` after rewriting `a i - M i c * v c`. Alternatively, define `accSubPerm` as `(accAddPerm v c).symm`, so `accSub` follows from `accAdd` via `permUnitary_symm` and no second proof is needed. In the same way, one lemma about `embedColZm` rewriting the `zm`-condition by `eq_sub_iff_add_eq` can serve both `matFwd` and `matInv`.",
+      "benefit": "This removes about 17 near-duplicate lines per pair and keeps the `embedColZm` side-condition logic in one place. A reader sees that subtraction is the inverse of addition instead of checking two parallel proofs. Any later change to the embedded-state predicate is made once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2510.15721/Papers/arxiv_2510_15721/MvPV.lean",
+          "declaration": "compilePhaseQueryAlg_accSub",
+          "excerpt": "have hiff : (acc + M i j * v j = a i) ↔ (acc = a i - M i j * v j) := eq_sub_iff_add_eq.symm"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2510.15721/Papers/arxiv_2510_15721/MvPV.lean",
+          "declaration": "accSubPerm",
+          "excerpt": "⟨⟨cm, ij, zm⟩, vc, out, ⟨b, w, acc⟩⟩ =>\n    ⟨⟨cm, ij, zm⟩, vc, out, ⟨b, w, acc - zm * v c⟩⟩"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 54312,
+    "cache_read_input_tokens": 259362,
+    "output_tokens": 8069,
+    "output_tokens_details": {
+      "thinking_tokens": 1294
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 54312
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.24243020000000004,
+  "duration_ms": 62355,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:57:51",
+  "unit": "file",
+  "source_sha256": "e565ceb3c5fd8f668d0e816fc55cc13c03103977487203e1543918572c64742c",
+  "rubric": "repeated-proof-machinery"
+}

@@ -1,0 +1,106 @@
+{
+  "id": "paperlib-file-0014",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole target file, focusing on duplicated blocks across theorems. Grepped Mathlib for an existing norm lemma for Complex.ofRealCLM.compLp and for an eLpNorm/integral conversion lemma. I found only the generic LipschitzWith.norm_compLp_le and L.norm_compLp_le inequalities, plus the Bochner lemma ofReal_integral_norm_eq_lintegral_eNorm. The proposed helpers are untested. They are written to fit the file's existing variable and import context.",
+  "findings": [
+    {
+      "declaration": "TauCeti.W1p.norm_complexValue (and integrable_norm_sq_mul_inner_sq, local hnorm_gvC)",
+      "start_line": 143,
+      "end_line": 150,
+      "excerpt": "rw [← hv, W1p.complexValue_def, Lp.norm_def, Lp.norm_def]\n  congr 1\n  refine eLpNorm_congr_norm_ae (Lp.aestronglyMeasurable _) (Lp.aestronglyMeasurable _) ?_\n  filter_upwards [Complex.ofRealCLM.coeFn_compLp v] with x hx",
+      "problem": "The fact that complexifying an `Lp ℝ 2` element with `Complex.ofRealCLM.compLp` preserves the norm is proved twice with the same argument. Both proofs unfold `Lp.norm_def`, apply `congr 1`, use `eLpNorm_congr_norm_ae`, then `coeFn_compLp` and `Complex.norm_real`. The first copy is inside `norm_complexValue`. The second is the local `hnorm_gvC` in `integrable_norm_sq_mul_inner_sq`. Each use is tied to its own context, so the generic fact is not stated anywhere.",
+      "proposed_change": "Add a private lemma `norm_ofRealCLM_compLp (f : Lp ℝ 2 (volume : Measure E)) : ‖Complex.ofRealCLM.compLp f‖ = ‖f‖`. Its proof is the existing block: unfold `Lp.norm_def`, `congr 1`, `eLpNorm_congr_norm_ae`, `filter_upwards [Complex.ofRealCLM.coeFn_compLp f]`, then `rw [hx, Complex.ofRealCLM_apply, Complex.norm_real]`. A more general measure `μ` would also work. Then `norm_complexValue` becomes `rw [W1p.complexValue_def, norm_ofRealCLM_compLp, (castLpₗᵢ (𝕜 := ℝ) restrict_top_volume).norm_map]`. In `integrable_norm_sq_mul_inner_sq`, `hnorm_gvC` becomes `norm_ofRealCLM_compLp gv`. The proof must be stated before `norm_complexValue`, which is the first use.",
+      "benefit": "The norm-preservation argument is proved once and named. Each caller shrinks to a rewrite, and a change in the `Lp.norm_def` or `eLpNorm` API needs fixing in one place. A reader of `integrable_norm_sq_mul_inner_sq` no longer meets a six-line side proof in the middle of the Plancherel argument.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/PlanarFourierLp.lean",
+          "declaration": "integrable_norm_sq_mul_inner_sq (hnorm_gvC)",
+          "excerpt": "have hnorm_gvC : ‖gvC‖ = ‖gv‖ := by\n    rw [Lp.norm_def, Lp.norm_def]\n    congr 1\n    refine eLpNorm_congr_norm_ae (Lp.aestronglyMeasurable _) (Lp.aestronglyMeasurable _) ?_\n    filter_upwards [Complex.ofRealCLM.coeFn_compLp gv] with x hx"
+        }
+      ]
+    },
+    {
+      "declaration": "TauCeti.W1p.integral_norm_sq_mul_norm_fourierValue (hsum_f) and integrable_norm_sq_mul_norm_fourierValue (hsum)",
+      "start_line": 338,
+      "end_line": 342,
+      "excerpt": "have hsum_f : (fun ξ : E ↦ (2 * π * ‖ξ‖) ^ 2 * ‖W1p.fourierValue u ξ‖ ^ 2) =\n      fun ξ ↦ ∑ i, (2 * π) ^ 2 * ⟪ξ, b i⟫_ℝ ^ 2 * ‖W1p.fourierValue u ξ‖ ^ 2 := by\n    ext ξ\n    rw [← Finset.sum_mul, ← Finset.mul_sum, b.sum_sq_inner_left, mul_pow]",
+      "problem": "Both theorems start with the same `stdOrthonormalBasis` expansion of the kinetic weight `(2π‖ξ‖)²‖F ξ‖²` as `∑ i, (2π)² ⟪ξ, b i⟫² ‖F ξ‖²`. This is the identity that reduces the full-gradient statement to the directional statement `integrable_norm_sq_mul_inner_sq`. It is written out twice, with the same statement and proof, under the names `hsum` and `hsum_f`. The two theorems then repeat the same reduction pattern: rewrite with the sum, then apply `integrable_finsetSum` or `integral_finsetSum` to the directional lemma.",
+      "proposed_change": "Add a private lemma, for example `kineticWeight_eq_sum_inner_sq (u : W1p (volume : Measure E) ⊤ 2) : (fun ξ : E ↦ (2 * π * ‖ξ‖) ^ 2 * ‖W1p.fourierValue u ξ‖ ^ 2) = fun ξ ↦ ∑ i, (2 * π) ^ 2 * ⟪ξ, stdOrthonormalBasis ℝ E i⟫_ℝ ^ 2 * ‖W1p.fourierValue u ξ‖ ^ 2`. It could be stated for any orthonormal basis `b`. Its proof is the existing `ext ξ; rw [← Finset.sum_mul, ← Finset.mul_sum, b.sum_sq_inner_left, mul_pow]`. Then `integrable_norm_sq_mul_norm_fourierValue` becomes `rw [kineticWeight_eq_sum_inner_sq u]; exact integrable_finsetSum ...`. `integral_norm_sq_mul_norm_fourierValue` uses the same rewrite in place of `hsum_f`.",
+      "benefit": "The orthonormal-basis decomposition is stated once. The two theorems differ only in the finite-sum step they apply (`integrable_finsetSum` versus `integral_finsetSum`), and `integral_norm_sq_mul_norm_fourierValue` gets shorter.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/PlanarFourierLp.lean",
+          "declaration": "integrable_norm_sq_mul_norm_fourierValue (hsum)",
+          "excerpt": "have hsum : (fun ξ : E ↦ (2 * π * ‖ξ‖) ^ 2 * ‖W1p.fourierValue u ξ‖ ^ 2) =\n      fun ξ ↦ ∑ i, (2 * π) ^ 2 * ⟪ξ, b i⟫_ℝ ^ 2 * ‖W1p.fourierValue u ξ‖ ^ 2 := by\n    ext ξ\n    rw [← Finset.sum_mul, ← Finset.mul_sum, b.sum_sq_inner_left, mul_pow]"
+        }
+      ]
+    },
+    {
+      "declaration": "TauCeti.W1p.integral_one_add_two_pi_sq_norm_sq_rpow_of_finrank_two and integrable_one_add_two_pi_sq_norm_sq_rpow (hrew)",
+      "start_line": 416,
+      "end_line": 420,
+      "excerpt": "have hrew : (fun ξ : E ↦ (1 + (2 * π) ^ 2 * ‖ξ‖ ^ 2) ^ (-r / 2)) =\n      fun ξ ↦ (1 + ‖(2 * π) • ξ‖ ^ 2) ^ (-r / 2) := by\n    ext ξ\n    rw [norm_smul, Real.norm_of_nonneg (by positivity), mul_pow]\n    congr 2; ring",
+      "problem": "The `2π`-rescaling of the Japanese bracket, `(1 + (2π)²‖ξ‖²)^(-r/2) = (1 + ‖(2π)•ξ‖²)^(-r/2)`, is proved by identical `hrew` blocks in the integrability theorem and in the exact-evaluation theorem. In each, the block is followed by an application of a dilation lemma (`comp_smul` and `Measure.integral_comp_smul`). The same scaling step is proved twice.",
+      "proposed_change": "Add a private lemma `scaledJapaneseBracket_eq (r : ℝ) : (fun ξ : E ↦ (1 + (2 * π) ^ 2 * ‖ξ‖ ^ 2) ^ (-r / 2)) = fun ξ ↦ (1 + ‖(2 * π : ℝ) • ξ‖ ^ 2) ^ (-r / 2)`. Its proof is the existing `ext ξ; rw [norm_smul, Real.norm_of_nonneg (by positivity), mul_pow]; congr 2; ring`. Both theorems then start with `rw [scaledJapaneseBracket_eq r]`. The same weight is also what `hpow` in `eLpNorm_fourierValue_le_of_one_lt_le_two` is converted to. A shared lemma stating that `‖(1+(2π)²‖ξ‖²)^(-1/2)‖^s = (1+(2π)²‖ξ‖²)^(-s/2)` would also cover the duplicated `hpow` blocks at lines 523-529 and 544-551.",
+      "benefit": "The scaling identity has one proof, and the two Japanese-bracket theorems each shrink by five lines. The shared lemma gives a name to the `2π` rescaling used in the integrability result and in the exact evaluation.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/PlanarFourierLp.lean",
+          "declaration": "integrable_one_add_two_pi_sq_norm_sq_rpow (hrew)",
+          "excerpt": "have hrew : (fun ξ : E ↦ (1 + (2 * π) ^ 2 * ‖ξ‖ ^ 2) ^ (-r / 2)) =\n      fun ξ ↦ (1 + ‖(2 * π) • ξ‖ ^ 2) ^ (-r / 2) := by\n    ext ξ\n    rw [norm_smul, Real.norm_of_nonneg (by positivity), mul_pow]\n    congr 2; ring"
+        }
+      ]
+    },
+    {
+      "declaration": "private lemma eLpNorm_fourierValue_le_of_one_lt_le_two (hw_pos_eLp, hw_inv_eLp, hpow)",
+      "start_line": 540,
+      "end_line": 556,
+      "excerpt": "have hlint : ∫⁻ ξ : E, ‖w_inv ξ‖ₑ ^ s_real = ∫⁻ ξ : E, ‖‖w_inv ξ‖ ^ s_real‖ₑ := by\n      refine lintegral_congr fun ξ ↦ ?_\n      rw [← ofReal_norm, ENNReal.ofReal_rpow_of_nonneg (norm_nonneg _) hs_pos.le,\n        Real.eNorm_eq_ofReal (Real.rpow_nonneg (norm_nonneg _) _)]",
+      "problem": "The proof computes `eLpNorm` of two functions, `w_pos` at exponent 2 and `w_inv` at exponent `s`, with the same machinery. It first uses `eLpNorm_eq_lintegral_rpow_eNorm_toReal`. It then proves an `hlint` identity turning `‖f‖ₑ ^ p` into `‖‖f‖^p‖ₑ`. It then applies `← ofReal_integral_norm_eq_lintegral_eNorm` and `ENNReal.ofReal_rpow_of_nonneg` to reach `ofReal ((∫ ‖f‖^p)^(1/p))`. The `hw_pos_eLp` and `hw_inv_eLp` blocks (lines 508-521 and 532-556) are near copies. Inside `hw_inv_eLp`, the pointwise `hpow` is also proved twice: once at line 523 for integrability and once at line 544 with an extra `Real.norm_of_nonneg` layer.",
+      "proposed_change": "Prove a private lemma, for `f : E → F` with `AEStronglyMeasurable f volume`, `0 < t` and `Integrable (fun ξ ↦ ‖f ξ‖ ^ t) volume`: `eLpNorm f (ENNReal.ofReal t) volume = ENNReal.ofReal ((∫ ξ, ‖f ξ‖ ^ t) ^ (1 / t))`. Prove it with the existing `hlint`, `ofReal_integral_norm_eq_lintegral_eNorm` and `ofReal_rpow_of_nonneg` steps. Use it for `w_pos` (`t = 2`, where `ENNReal.ofReal 2 = 2` needs a short side rewrite) and for `w_inv` (`t = s_real`). Also prove once `∀ ξ, ‖w_inv ξ‖ ^ s_real = (1 + (2π)²‖ξ‖²) ^ (-s_real / 2)` and reuse it for both the integrability and the integral computation, removing the second `hpow`.",
+      "benefit": "The main interpolation lemma loses about 30 lines of repeated measure-theoretic bookkeeping, and the Hölder argument is easier to follow. The `eLpNorm`/integral bridge is reusable for other Fourier-weight estimates in the file.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/PlanarFourierLp.lean",
+          "declaration": "eLpNorm_fourierValue_le_of_one_lt_le_two (hw_pos_eLp)",
+          "excerpt": "have hlint : ∫⁻ ξ : E, ‖w_pos ξ‖ₑ ^ (2 : ℝ) = ∫⁻ ξ : E, ‖‖w_pos ξ‖ ^ 2‖ₑ := by\n      refine lintegral_congr fun ξ ↦ ?_\n      rw [← ofReal_norm, ENNReal.ofReal_rpow_of_nonneg (norm_nonneg _) (by norm_num),\n        Real.rpow_two, Real.eNorm_eq_ofReal (sq_nonneg _)]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 48103,
+    "cache_read_input_tokens": 129114,
+    "output_tokens": 8726,
+    "output_tokens_details": {
+      "thinking_tokens": 2076
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 48103
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2204449,
+  "duration_ms": 53204,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:29:56",
+  "unit": "file",
+  "source_sha256": "3b6ab8391aab5bb43356676f28e7603d4715bb1e9d2f84dd040b37d6031046f4",
+  "rubric": "repeated-proof-machinery"
+}

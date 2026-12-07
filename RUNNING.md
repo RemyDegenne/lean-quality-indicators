@@ -572,3 +572,22 @@ mistaking a reused PID for a judge.
   `scripts/whitepaper-monitor.service`; its log is `runs/main/whitepaper-monitor.log`.
   Rendering uses `scripts/render_whitepaper.py`. A paused or failed target does not count
   as completion.
+
+## DeepMind formal papers
+
+The DeepMind sources are 43 repositories (`deepmind/*` in `libraries.toml`); `fetch.py` clones
+them like the others. Each formal-papers work is its own Lake package, so `judge.py` reads a
+work's dependencies and toolchain from its own `lake-manifest.json`, and
+`python3 scripts/fetch.py --deps --deps-for-run formal-papers-2026-12-07` also fetches the
+PaperLib revision the sampled works pin. Then:
+
+```sh
+python3 scripts/sample.py --run formal-papers-2026-12-07 --n 1000 --seed 0 --libs paperlib,formal-papers
+python3 scripts/judge.py --run formal-papers-2026-12-07 --model claude-opus-5-5 --jobs 6
+python3 scripts/judge.py --run formal-papers-2026-12-07 --indicator duplicates-mathlib --model claude-opus-5-5 --jobs 6
+python3 scripts/judge.py --run formal-papers-2026-12-07 --model claude-sonnet-5-5 --limit 100 --jobs 4
+python3 scripts/judge.py --run formal-papers-2026-12-07 --indicator duplicates-mathlib-inclusive --model claude-sonnet-5-5 --limit 100 --jobs 4
+python3 scripts/file_audits.py --run formal-papers-files-2026-12-07 --files-per-library 100 \
+    --libraries paperlib,formal-papers --rubrics repeated-proof-machinery --model claude-sonnet-5-5 --jobs 4
+python3 scripts/findings_per_kloc.py runs/formal-papers-files-2026-12-07/findings-per-kloc.json
+```

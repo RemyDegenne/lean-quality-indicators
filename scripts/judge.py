@@ -97,8 +97,26 @@ def judge_dirs(sample: dict, mathlib: str = "master") -> tuple[Path, dict[str, P
     dirs = {}
     if sample["lib"] == "formal-frontier":
         dirs["the other Formal Frontier libraries"] = REPOS / "formal-frontier"
-    if mathlib == "pinned":
-        for name, (_, rev) in sorted(fetch.pinned_deps(sample["dir"]).items(), reverse=True):
+    deepmind = sample["lib"] in ("paperlib", "formal-papers")
+    if deepmind:
+        # Formal-papers works read PaperLib at the corpus commit (each work pins its own
+        # revision, possibly older); both libraries read the Tau Ceti and CSLib versions
+        # that PaperLib pins.
+        if sample["lib"] == "formal-papers":
+            rev = fetch.pinned_deps(sample["dir"], sample["path"], ("PaperLib",))["PaperLib"][1]
+            d = fetch.dep_dir("PaperLib", rev)
+            if not d.is_dir():
+                raise SystemExit(f"{d} is missing: run `python3 scripts/fetch.py --deps`")
+            dirs[f"PaperLib (the version this work depends on, commit {rev[:12]})"] = d / "PaperLib"
+        extra = fetch.pinned_deps("deepmind/formal-papers", names=tuple(fetch.EXTRA_DEPS))
+        for name, (_, rev) in sorted(extra.items()):
+            d = fetch.dep_dir(name, rev)
+            if not d.is_dir():
+                raise SystemExit(f"{d} is missing: run `python3 scripts/fetch.py --deps`")
+            dirs[f"{fetch.EXTRA_DEPS[name]} (commit {rev[:12]}, pinned by PaperLib)"] = d
+    if mathlib == "pinned" or deepmind:
+        rel = sample["path"] if sample["lib"] == "formal-papers" else ""
+        for name, (_, rev) in sorted(fetch.pinned_deps(sample["dir"], rel).items(), reverse=True):
             d = fetch.dep_dir(name, rev)
             if not d.is_dir():
                 raise SystemExit(f"{d} is missing: run `python3 scripts/fetch.py --deps`")
@@ -107,7 +125,7 @@ def judge_dirs(sample: dict, mathlib: str = "master") -> tuple[Path, dict[str, P
     elif sample["lib"] != "mathlib":
         dirs["Mathlib (current master, possibly newer than the version the library uses)"] = \
             REPOS / "mathlib"
-    toolchain = (repo / "lean-toolchain").read_text().strip()
+    toolchain = (fetch.package_root(sample["dir"], sample["path"]) / "lean-toolchain").read_text().strip()
     core = (Path.home() / ".elan" / "toolchains" /
             toolchain.replace("/", "--").replace(":", "---") / "src" / "lean")
     if core.is_dir():

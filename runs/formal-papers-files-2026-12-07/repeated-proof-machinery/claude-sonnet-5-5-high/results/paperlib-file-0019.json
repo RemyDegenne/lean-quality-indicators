@@ -1,0 +1,84 @@
+{
+  "id": "paperlib-file-0019",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the entire file, with a focus on the final section (concrete Boolean witnesses). Searched it for repeated proof blocks. The three nonneg, three `_true` and three `_le_one` valuation lemmas are each only 1–2 lines, so I did not report them. The `hassoc`, `hfilt`, `hcf` empty-filter proofs also repeat a pattern, but I judged them too short and too tied to the particular model to justify a shared lemma. I did not compile the proposed lemmas, so the sketches may need small tactic adjustments. For example, the `Bool` decidability instance used for `obs` must match the one the valuations were stated with.",
+  "findings": [
+    {
+      "declaration": "ProbabilityTheory.exists_scm_counterfactual_ne_product (hm0, hm1, hm0', hm1') and ProbabilityTheory.exists_scm_interventional_ne_associational (hint)",
+      "start_line": 509,
+      "end_line": 560,
+      "excerpt": "    rw [hfilt, Finset.sum_singleton]\n    rfl",
+      "problem": "Four `have` blocks (`hm0`, `hm1`, `hm0'`, `hm1'`) repeat the same argument. Unfold `scmInterventionalValuation`, show the filter over `Bool` is a singleton `{u₀}` by `ext u; simp only [...]; rw [..._potentialOutcome_one]; cases u <;> simp`, then `rw [hfilt, Finset.sum_singleton]; rfl` to get `uniformBoolDist u₀ = 1/2`. Only the SCM, the intervention value and the singleton differ. The `hint` block (lines 467–484) has the same filter-to-singleton and `sum_singleton; rfl` shape. Each copy is about 12 lines.",
+      "proposed_change": "Add a private lemma in `SeparationWitnesses`:\n`private theorem scmInterventionalValuation_uniformBoolDist_of_unique (M : RecursiveSCM (Fin 2) (fun _ ↦ Bool) Bool) (X : Set (Fin 2)) (x : ∀ i, Bool) (obs : (∀ i, Bool) → Prop) [DecidablePred obs] (u₀ : Bool) (h : ∀ u, obs (M.potentialOutcome X x u) ↔ u = u₀) : scmInterventionalValuation M uniformBoolDist X x obs = 1 / 2`.\nProof sketch: `rw [scmInterventionalValuation_def]; have hf : Finset.univ.filter (fun u ↦ obs (M.potentialOutcome X x u)) = {u₀} := by ext u; simp [h]; rw [hf, Finset.sum_singleton]; rfl`.\nEach of `hm0`, `hm1`, `hm0'`, `hm1'` then becomes `scmInterventionalValuation_uniformBoolDist_of_unique _ _ _ _ u₀ (fun u ↦ by simp [xnorSCM_potentialOutcome_one]; cases u <;> simp)`, with `u₀` equal to false, true, true, false respectively. `hint` uses the same lemma with `u₀ = false`. The lemma needs no extra imports beyond what the file already has.",
+      "benefit": "Removes about 40 lines of copy-pasted filter/sum bookkeeping. The mathematical content of each case is reduced to a one-line truth-table check on `Bool`. A change to the valuation definitions or `uniformBoolDist` then needs one repair instead of five.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/Causal/RecursiveSCM.lean",
+          "declaration": "exists_scm_counterfactual_ne_product (hm1')",
+          "excerpt": "      rw [xorSCM_potentialOutcome_one]\n      cases u <;> simp\n    rw [hfilt, Finset.sum_singleton]\n    rfl"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/Causal/RecursiveSCM.lean",
+          "declaration": "exists_scm_interventional_ne_associational (hint)",
+          "excerpt": "      cases u <;> simp [confoundedSCM]\n    rw [hfilt, Finset.sum_singleton]\n    rfl"
+        }
+      ]
+    },
+    {
+      "declaration": "xnorSCM_potentialOutcome_one / xorSCM_potentialOutcome_one (with xnorSCM, xorSCM)",
+      "start_line": 422,
+      "end_line": 440,
+      "excerpt": "  rw [xorSCM.potentialOutcome_of_notMem (fun _ ↦ b) u h1]\n  change (if hi : (1 : Fin 2) = 1 then\n      (xorSCM.potentialOutcome {0} (fun _ ↦ b) u 0 != u)\n    else false) = (b != u)",
+      "problem": "The two private lemmas have line-for-line identical proofs. Both establish `h1`, `h0`, rewrite with `potentialOutcome_of_notMem`, `change` the mechanism unfolding, and close with `potentialOutcome_of_mem`. Only the Boolean operator (`==` versus `!=`) differs. The SCM definitions `xnorSCM` and `xorSCM` (lines 396–420) are also identical apart from this operator, so the duplication starts at the definitions.",
+      "proposed_change": "Define one parametrized model, `private def boolChainSCM (f : Bool → Bool → Bool) : RecursiveSCM (Fin 2) (fun _ ↦ Bool) Bool` with `parents := chainParentsFinTwo`, `hwf := wf_chainParentsFinTwo`, and `mech i pa u := if hi : i = 1 then f (pa 0 (by simp [chainParentsFinTwo, hi])) u else false`. Prove one lemma `boolChainSCM_potentialOutcome_one (f) (b u : Bool) : (boolChainSCM f).potentialOutcome {0} (fun _ ↦ b) u 1 = f b u` with the existing proof body. Then set `xnorSCM := boolChainSCM (· == ·)` and `xorSCM := boolChainSCM (· != ·)`. The two current lemmas become one-line specializations, or `exists_scm_counterfactual_ne_product` uses the parametrized lemma directly.",
+      "benefit": "The potential-outcome computation for the chain model is proved once. This also makes explicit that the XOR/XNOR witnesses are the same construction, and a third mechanism would need no new proof.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/Causal/RecursiveSCM.lean",
+          "declaration": "xnorSCM_potentialOutcome_one",
+          "excerpt": "  rw [xnorSCM.potentialOutcome_of_notMem (fun _ ↦ b) u h1]\n  change (if hi : (1 : Fin 2) = 1 then\n      (xnorSCM.potentialOutcome {0} (fun _ ↦ b) u 0 == u)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/Causal/RecursiveSCM.lean",
+          "declaration": "xorSCM",
+          "excerpt": "      (pa 0 (by simp [chainParentsFinTwo, hi]) != u)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 21949,
+    "cache_read_input_tokens": 45627,
+    "output_tokens": 3982,
+    "output_tokens_details": {
+      "thinking_tokens": 948
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 21949
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.0992672,
+  "duration_ms": 26550,
+  "turns": 4,
+  "attempts": 1,
+  "judged": "2026-12-07T17:31:31",
+  "unit": "file",
+  "source_sha256": "ae134ff32d794a0eda94c4aed1c481f06c40c2a9d454823193f2e885334d97ee",
+  "rubric": "repeated-proof-machinery"
+}

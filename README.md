@@ -51,9 +51,12 @@ Sonnet continuations that bring OpenAI Math and CFSG to the coverage of the othe
 | Formal Frontier | the 43 libraries of [FormalFrontier](https://github.com/FormalFrontier) | the main `lean_lib` of each repository | one per repository | 10,318 | 3,884 |
 | OpenAI Math | [openai/math](https://github.com/openai/math) | `lean/OAI/` | `1581d4c` | 1,433,851 | — |
 | CFSG (AxiomMath) | [AxiomMath/CFSG](https://github.com/AxiomMath/CFSG) | `CFSG/` | `5f8042b` | 1,363,165 | — |
+| PaperLib (DeepMind) | [google-deepmind/formal-papers](https://github.com/google-deepmind/formal-papers) | `PaperLib/` | `d081ab7` (2026-12-07) | 3,022,955 | — |
+| Formal Papers (DeepMind) | the 42 `formal-papers-<period>` repositories of [google-deepmind](https://github.com/google-deepmind) | every work (25,031 Lake packages) | one per repository (2026-12-07) | 6,426,963 | — |
 
-The first five libraries (47 repositories) are defined in [libraries.toml](libraries.toml)
-and pinned in [libraries.lock.json](libraries.lock.json). OpenAI Math and CFSG were added
+The first five libraries (47 repositories) and the two DeepMind libraries (43 repositories)
+are defined in [libraries.toml](libraries.toml) and pinned in
+[libraries.lock.json](libraries.lock.json). OpenAI Math and CFSG were added
 later as separate corpora, pinned in
 [runs/openai-math-2026-10-21/libraries.lock.json](runs/openai-math-2026-10-21/libraries.lock.json)
 and [runs/cfsg-pilot-2026-10-27/corpus-lock.json](runs/cfsg-pilot-2026-10-27/corpus-lock.json).
@@ -73,6 +76,11 @@ Scope decisions, applied everywhere unless stated:
   helper lemmas of the `P2M/Sol` proofs.
 - **Formal Frontier**: not the `pod` agent manager, the Sutherland drafts or the
   Test/Examples libraries.
+- **DeepMind**: each formal-papers work is its own Lake package; all 25,031 pin the same
+  PaperLib (`73c76b4`), Mathlib (`fc4f59e`, also PaperLib's) and Lean `v4.36.0`. The judges
+  of both libraries also read the Tau Ceti, CSLib and CSLib Frontier versions PaperLib pins,
+  and the judges of the works read the PaperLib revision they pin. PaperLib's `megatheorem`
+  command (an unproved statement backed by an axiom; 567 of them) is not a theorem here.
 - **CFSG**: the full tree has 229,089 Lean files, of which 194,203 are candidates under
   `CFSG/` once certificate directories are excluded
   ([census](runs/cfsg-pilot-2026-10-27/source-census.json)).
@@ -270,6 +278,8 @@ Experiments in `runs/`:
 | [`repeated-machinery-validation-2026-10-27`](runs/repeated-machinery-validation-2026-10-27/) | Validation of the repeated proof machinery flags |
 | [`deepseek-pilot-2026-10-21`](runs/deepseek-pilot-2026-10-21/) | Selection and budget of the DeepSeek pilot; its verdicts are stored in the runs above |
 | [`def-unfolds-2026-11-02`](runs/def-unfolds-2026-11-02/) | Explicit unfoldings of every definition of the seven libraries, with a validation against Lean's name resolution |
+| [`formal-papers-2026-12-07`](runs/formal-papers-2026-12-07/) | PaperLib and Formal Papers (DeepMind): 1000 theorems per library (seed 0); Opus on `unnecessary-hypotheses` and `duplicates-mathlib`, Sonnet on the first 100 for `unnecessary-hypotheses` and `duplicates-mathlib-inclusive` |
+| [`formal-papers-files-2026-12-07`](runs/formal-papers-files-2026-12-07/) | PaperLib and Formal Papers (DeepMind): 100 files per library, `repeated-proof-machinery`, Sonnet; `findings-per-kloc.json` compares every library per 1,000 lines ([findings_per_kloc.py](scripts/findings_per_kloc.py)) |
 | [`compression-2026-11-03`](runs/compression-2026-11-03/) | Compression ratio of the seven libraries' sources, and code lines repeated across files |
 
 Each run holds its sample (`samples.jsonl`, with library, commit, path, lines and a GitHub

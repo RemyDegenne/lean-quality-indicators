@@ -1,0 +1,110 @@
+{
+  "id": "paperlib-file-0075",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the repeated-proof candidates against the source text. I did not run Lean, so the proposed rewrites are untested sketches. The three findings are: (1) the cell-length calculation proved twice for `subdivideCell`, (2) the midpoint-error calculation for `x^2` proved twice in `not_terminates_at_zero_tol`, and (3) the \"choose active cells and build the refined grid\" block repeated in two termination proofs. I rejected several other candidates: the duplicated step definitions and their `_def`/`_iff` lemmas, the repeated `change` and `rw` lines in the example, and the case splits in the bijection proofs. These are mostly statements or short routine unfoldings, not repeated reasoning. I did not read `ConvexCombination.lean` in detail. The proposed shared lemmas use only the facts visible in this file and the declarations named in the evidence.",
+  "findings": [
+    {
+      "declaration": "subdivideCell (monotone field) and subdivideCell_cell_len_mid",
+      "start_line": 84,
+      "end_line": 114,
+      "excerpt": "rw [hidx, hlast, Nat.add_sub_cancel_left, mul_div_cancel₀ _ hL1, add_sub_cancel]",
+      "problem": "The `monotone` proof inside the `subdivideCell` structure proves the same equidistant-cell fact as the later `subdivideCell_cell_len_mid`. It evaluates the left node as `P.pts k₀.castSucc + (j-k₀)*step` and the right node as `... + ((j-k₀)+1)*step`. The right node needs a special case at `j = k₀+L`, where the index maps back to `k₀.succ`, and that case is closed by the same `hidx`, `Nat.add_sub_cancel_left`, `mul_div_cancel₀`, `add_sub_cancel` chain. Both proofs repeat this nontrivial index and arithmetic reasoning. The first copy is one large inlined `if`-unfolding proof, which is hard to read and maintain.",
+      "proposed_change": "Define the node function first, for example as a private `subdividePts P k₀ L : Fin (P.n+L+1) → ℝ`. Prove the pts_left, pts_mid, pts_right and cell_len_left, cell_len_mid, cell_len_right lemmas for that function, together with `subdividePts_succ_sub_castSucc_nonneg`. Build `subdivideCell` with `monotone := Fin.monotone_iff_le_succ.mpr fun j ↦ sub_nonneg.mp (...)`, taking each case from the cell-length lemmas, as `subdivideCell_strictMono` already does later. Then `subdivideCell_def` and the public pts/cell_len lemmas are stated once, and the mid-case endpoint calculation is proved once.",
+      "benefit": "The `monotone` field shrinks to a short case split. The `j = k₀+L` endpoint calculation exists in one place, so later changes to the subdivision formula are made once. `subdivideCell_strictMono` and the monotone proof then follow the same pattern.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "subdivideCell_cell_len_mid",
+          "excerpt": "rw [hidx, hlast, Nat.add_sub_cancel_left, mul_div_cancel₀ _ hL1, add_sub_cancel]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "subdivideCell_strictMono",
+          "excerpt": "have hlen := subdivideCell_cell_len_mid P k₀ hL (k := ⟨j.val, hj_lt⟩) hge hle"
+        }
+      ]
+    },
+    {
+      "declaration": "not_terminates_at_zero_tol",
+      "start_line": 1017,
+      "end_line": 1086,
+      "excerpt": "rw [hring, abs_neg, abs_of_pos hpos]",
+      "problem": "The theorem proves the identity `|m^2 - cellInterpolant (x^2) c d m| = (d-c)^2/4` and its positivity for `m = (c+d)/2`. It does this twice: in the first conjunct for arbitrary `c < d`, and again as `herr_pos` for the cell `[a₀, b₀]` in the second conjunct. Each copy rewrites with `cellInterpolant_sq_lt`, proves a `ring` identity `hring`, then applies `abs_neg` and `abs_of_pos` after proving `hpos`. The first conjunct already gives the needed positivity for every nondegenerate cell, so the second copy is redundant.",
+      "proposed_change": "Add a private lemma `abs_midpoint_sub_cellInterpolant_sq {c d} (h : c < d) : |((c+d)/2)^2 - cellInterpolant (fun x : ℝ ↦ x^2) c d ((c+d)/2)| = (d-c)^2/4`. Prove it with the current `hmid` argument. Use it in the first conjunct, where `hmid ▸ hpos` becomes `(lemma hcd) ▸ hpos`. In the second conjunct, replace the whole `herr_pos` block by `(lemma hspec)`, using the positivity of `(b₀-a₀)^2/4`. The `m` and `dpw0` let-bindings are definitionally `(a₀+b₀)/2` and `cellInterpolant ... a₀ b₀ m`, so `show` or `change` should align them. Alternatively, extract the first conjunct as a private lemma and apply it at `a₀ b₀`.",
+      "benefit": "The ring identity and sign argument appear once. The second conjunct no longer depends on `dsimp only [dpw0, m]` and manual restatement. A reader can see that the witness step is violating because every nondegenerate cell has positive midpoint error.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "not_terminates_at_zero_tol",
+          "excerpt": "have hring : ((c + d) / 2) ^ 2 - ((c + d) * ((c + d) / 2) - c * d) = -((d - c) ^ 2 / 4) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "not_terminates_at_zero_tol",
+          "excerpt": "have hmid : |m ^ 2 - dpw0| = (b₀ - a₀) ^ 2 / 4 := by"
+        }
+      ]
+    },
+    {
+      "declaration": "forall_abs_sub_le_of_not_isAdaptiveRefinementStep and exists_terminating_optimalAdaptiveRefinement",
+      "start_line": 662,
+      "end_line": 670,
+      "excerpt": "obtain ⟨k, ⟨hk, _⟩, _⟩ := existsUnique_activeCell_of_satisfiesPwlEnvelopeMILP (hmilp.1 i)",
+      "problem": "Both proofs build a refinement step from a MILP-feasible tuple with a violating component. Each one extracts an active cell `k i` for every `i` from `existsUnique_activeCell_of_satisfiesPwlEnvelopeMILP`. Each then defines the refined grid by `if ε < |D i (t i) - d_pw i| then subdivideCell (P i) (k i) L hL else P i`. Each then proves the two update branches with `dsimp only [...]; simp only [hgt, ↓reduceIte]` and `simp only [not_lt.mpr hle, ↓reduceIte]`. The construction and its two branch proofs are the same in both places. The optimal version only adds the optimality tuple on top.",
+      "proposed_change": "Add a lemma `exists_isAdaptiveRefinementStep_of_violation`. Its hypotheses would be `hmilp : IsMilpPwlRelaxFeasible P D C t d_pw aux z lam e`, `hviol : ∃ i, ε < |D i (t i) - d_pw i|` and `hL`. Its conclusion would give an active-cell choice `k` with `∀ i, z i (k i) = 1`, a grid `P'`, and the branch conditions, so that `IsAdaptiveRefinementStep D C ε L hL P P'` holds. Better still, add a version that returns `k` and `P'` together with `hk`, `hupd`, and a proof that `P' = fun i ↦ if ... then ... else ...`. `forall_abs_sub_le_of_not_isAdaptiveRefinementStep` then becomes `hstop (lemma hmilp hnot)`. `exists_terminating_optimalAdaptiveRefinement` can reuse the same active-cell and update data, applied to `(hOpt Q).1`, when defining `nextGrid` and proving `hstep_next`, adding only `hOpt Q` for the optimal step.",
+      "benefit": "The branch-selection argument for the refined grid is stated and proved once. The two termination arguments become shorter and easier to compare. A future change to the step definition, such as a different update rule, needs one edit instead of two.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "forall_abs_sub_le_of_not_isAdaptiveRefinementStep",
+          "excerpt": "if ε < |D i (t i) - d_pw i| then subdivideCell (P i) (k i) L hL else P i"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "exists_terminating_optimalAdaptiveRefinement",
+          "excerpt": "if ε < |D i (tOpt Q i) - dOpt Q i| then subdivideCell (Q i) (kOpt Q i) L hL else Q i"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/PiecewiseLinear/AdaptiveRefinement.lean",
+          "declaration": "exists_terminating_optimalAdaptiveRefinement",
+          "excerpt": "obtain ⟨k, ⟨hk, _⟩, _⟩ := existsUnique_activeCell_of_satisfiesPwlEnvelopeMILP ((hOpt Q).1.1 i)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 49611,
+    "cache_read_input_tokens": 195161,
+    "output_tokens": 7052,
+    "output_tokens_details": {
+      "thinking_tokens": 1860
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 49611
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2140836,
+  "duration_ms": 46765,
+  "turns": 10,
+  "attempts": 1,
+  "judged": "2026-12-07T17:52:13",
+  "unit": "file",
+  "source_sha256": "3d578f56448fc57444df2aeea5e458d3b02ad89a9ad4e794904342eb1349055d",
+  "rubric": "repeated-proof-machinery"
+}

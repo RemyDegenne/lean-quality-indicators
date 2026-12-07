@@ -1,0 +1,126 @@
+{
+  "id": "formal-papers-file-0040",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole target file and the Extremizers.lean sibling for comparison. Candidates considered: the two scale-normalisation blocks inside invLogSobolevConst_eq_of_no_nonconst_extremizer (also present in Extremizers.lean), the tripled derivative-monotonicity pattern in exp_sub_one_mul_le, the quadratic expansion of dirichletEnergy repeated at hE_deriv/hE_gt, and the two symmetric branches of exp_sub_mul_le. I did not report the short positivity/single_le_sum snippets or the shared hd1/hdlog derivative setups, as they are short or routine. Replacements are sketches; nothing was compiled, and exact Mathlib lemma names for helper proofs should be checked.",
+  "findings": [
+    {
+      "declaration": "invLogSobolevConst_eq_of_no_nonconst_extremizer (hSδ_ne / hΨ_gstar_zero: the two `hmem` blocks)",
+      "start_line": 918,
+      "end_line": 947,
+      "excerpt": "let N : ℝ := Real.sqrt (expectation π (fun x ↦ g x ^ 2))",
+      "problem": "The two membership proofs for the infimum (`hmem` at ~916-947 and ~970-1017) repeat verbatim the same ~25-line normalisation argument: set g=√f, N=√E[g²], g₀=N⁻¹g, prove g₀∈K (nonnegativity and E[g₀²]=1), prove f = N²g₀², √f = N g₀, E(√f)=N²E(g₀), and reduce `entropy π f ≤ c * E(√f)` to `entropy π g₀² ≤ c * E g₀` by `entropy_const_mul` and `nlinarith`. Only the middle step (proving the bound for g₀) differs. The same normalisation also appears a third time in Extremizers.lean (hf_eq, hg_eq, hE_eq, with its own private copy of `dirichletEnergy_const_mul` duplicated here as `dirichletEnergy_const_mul'`).",
+      "proposed_change": "Add a private lemma, stated before the theorem, e.g. `lemma mem_lsiSet_of_normalized {T π} (hpos : ∀ x, 0 < π x) (hπ : IsProbDist π) (c : ℝ) (hc : 0 ≤ c) (h : ∀ g : X → ℝ, (∀ x, 0 ≤ g x) → expectation π (fun x ↦ g x ^ 2) = 1 → entropy π (fun x ↦ g x ^ 2) ≤ c * dirichletEnergy T π g) : ∀ f, (∀ x, 0 < f x) → entropy π f ≤ c * dirichletEnergy T π (fun x ↦ √(f x))`. Proof: take N, g₀ as in the existing code, derive the bound from `h g₀ ..`, multiply by N² and rewrite with `hf_eq`, `hE_eq`, `entropy_const_mul`. Then both `hmem` proofs become `⟨_, mem_lsiSet_of_normalized ... (fun g₀ hg₀nn hg₀norm ↦ ...)⟩`, where the first supplies `hnear_bound` (via `g₀ ∉ Sδ`) and the second keeps its `by_cases hg₀_S` body. The helper can also replace the Extremizers.lean copy, along with the duplicated `dirichletEnergy_const_mul`.",
+      "benefit": "Removes about 50 duplicated lines from an already ~500-line proof, leaves each `hmem` showing only its distinguishing case analysis, and ensures any fix to the normalisation (e.g. in `K`) is made once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/HerbstAndExtremizers.lean",
+          "declaration": "second hmem block in invLogSobolevConst_eq_of_no_nonconst_extremizer",
+          "excerpt": "let N : ℝ := Real.sqrt (expectation π (fun x ↦ g x ^ 2))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/Extremizers.lean",
+          "declaration": "private lemma dirichletEnergy_const_mul",
+          "excerpt": "dirichletEnergy T π (fun x ↦ c * f x) = c ^ 2 * dirichletEnergy T π f"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/Extremizers.lean",
+          "declaration": "isLeast-type lemma (normalisation tail)",
+          "excerpt": "have hg_eq : g = fun x ↦ N * g₀ x := by ext x; simp only [g₀]; field_simp [hN_gt0.ne']"
+        }
+      ]
+    },
+    {
+      "declaration": "exp_sub_one_mul_le (hG''_nonneg, hG'_nonneg, final hmono)",
+      "start_line": 304,
+      "end_line": 350,
+      "excerpt": "monotoneOn_of_deriv_nonneg (convex_Ici 0)",
+      "problem": "The same three-step argument ('F has derivative F' everywhere, F' ≥ 0 on [0,∞) ⟹ F 0 ≤ F t for t ≥ 0') is written out three times, for G'', G' and G, with identical continuity, differentiability and `interior_subset` boilerplate (≈8 lines each) followed by the same `hmono Set.self_mem_Ici ht ht` / `F 0 = 0` / `linarith` tail. The pattern also recurs in `two_mul_sq_add_one_mul_log_le'` (hg'_mono, and the Ici 0 branch of hg_nonneg).",
+      "proposed_change": "Add a private lemma `le_of_forall_hasDerivAt_nonneg {F F' : ℝ → ℝ} (hF : ∀ t, HasDerivAt F (F' t) t) (h : ∀ t, 0 ≤ t → 0 ≤ F' t) {u : ℝ} (hu : 0 ≤ u) : F 0 ≤ F u`. Proof: `have hmono : MonotoneOn F (Set.Ici 0) := monotoneOn_of_deriv_nonneg (convex_Ici 0) (fun t _ ↦ (hF t).continuousAt.continuousWithinAt) (fun t _ ↦ (hF t).differentiableAt.differentiableWithinAt) (fun t ht ↦ by rw [(hF t).deriv]; exact h t (interior_subset ht))` then `exact hmono Set.self_mem_Ici hu hu`. Then `hG''_nonneg` is `fun t ht ↦ by have := helper hG''_deriv (fun s hs ↦ <nlinarith/mul_nonneg>) ht; simp [G''] at this; linarith`; `hG'_nonneg` is `helper hG'_deriv hG''_nonneg`, and the final step is `helper hG_deriv hG'_nonneg hu`, each followed by the `G _ 0 = 0` simp.",
+      "benefit": "Cuts about 25 lines of boilerplate and makes the proof a clear chain 'G'' ≥ 0 ⟹ G' ≥ 0 ⟹ G ≥ 0', with the real content (the derivative formulas and signs) no longer buried.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/HerbstAndExtremizers.lean",
+          "declaration": "exp_sub_one_mul_le, hG'_nonneg",
+          "excerpt": "(fun t _ ↦ (hG'_deriv t).differentiableAt.differentiableWithinAt)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/HerbstAndExtremizers.lean",
+          "declaration": "exp_sub_one_mul_le, final hmono",
+          "excerpt": "(fun t _ ↦ (hG_deriv t).differentiableAt.differentiableWithinAt)"
+        }
+      ]
+    },
+    {
+      "declaration": "lsi_extremizer_euler_lagrange (hE_deriv.heq) and invLogSobolevConst_eq_of_no_nonconst_extremizer (hE_gt)",
+      "start_line": 693,
+      "end_line": 700,
+      "excerpt": "simp only [dirichletEnergy_apply, dirichletForm_apply, carreDuChamp_apply,\n        expectation_apply, Finset.mul_sum, ← Finset.sum_add_distrib]",
+      "problem": "The quadratic expansion E(g + t·h) = E(g) + 2t·ℰ(g,h) + t²·E(h) is proved twice by the same unfold-to-sums, `Finset.sum_congr`, `congr 1; ext y; ring` argument: once as `heq` in `hE_deriv` (g, h) and once as `hE_gt` (gstar, e, at lines 1117-1123). The proof works at the level of raw sums although the file already has the bilinear API (`carreDuChampBilin_add_left/right`, `_smul_left/right`) used in `dirichletEnergy_const_mul'`.",
+      "proposed_change": "Add a private lemma `dirichletEnergy_add_smul (T π) (g h : X → ℝ) (t : ℝ) : dirichletEnergy T π (fun x ↦ g x + t * h x) = dirichletEnergy T π g + 2 * t * dirichletForm T π g h + t ^ 2 * dirichletEnergy T π h`, proved once with the existing sum computation (or via the bilinearity lemmas). Then `heq` becomes `funext fun t ↦ dirichletEnergy_add_smul T π g h t` and `hE_gt` becomes `dirichletEnergy_add_smul T π gstar e t` (after `show gt t = fun x ↦ gstar x + t * e x`, which holds by definition).",
+      "benefit": "The second-variation identity used in both the Euler-Lagrange and the minimiser-positivity arguments is stated and proved in one place, shortening both long proofs and making the shared reasoning explicit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/HerbstAndExtremizers.lean",
+          "declaration": "hE_gt in invLogSobolevConst_eq_of_no_nonconst_extremizer",
+          "excerpt": "simp only [gt, dirichletEnergy_apply, dirichletForm_apply, carreDuChamp_apply,\n        expectation_apply, Finset.mul_sum, ← Finset.sum_add_distrib]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/Defs.lean",
+          "declaration": "carreDuChampBilin_add_left",
+          "excerpt": "lemma carreDuChampBilin_add_left (T : Matrix X X ℝ) (f₁ f₂ g : X → ℝ)"
+        }
+      ]
+    },
+    {
+      "declaration": "exp_sub_mul_le",
+      "start_line": 354,
+      "end_line": 375,
+      "excerpt": "rcases le_total a b with hab | hba",
+      "problem": "The two branches of the case split prove the same inequality with the roles of a and b exchanged: each derives h1 (from `exp_sub_one_mul_le`, scaled by exp of the smaller point), h2, h3 (the identity exp(smaller)·(exp(diff)±…) rewriting) and a 3-step calc. The second branch is the first with a↔b plus a `ring` rewrite, so the exp-shift algebra is written twice.",
+      "proposed_change": "Prove the ordered case once as an inner `have key : ∀ a b : ℝ, a ≤ b → (Real.exp b - Real.exp a) * (b - a) ≤ ((Real.exp a + Real.exp b) / 2) * (b - a) ^ 2` (the first branch's proof), then finish with `rcases le_total a b with h | h; exact key a b h; have := key b a h; nlinarith [this]` or a `calc` using `ring_nf`/`linarith` after observing both sides are symmetric under swapping a,b (LHS: (exp a - exp b)(a - b) = (exp b - exp a)(b - a); RHS: (b-a)²=(a-b)², sum symmetric).",
+      "benefit": "Halves the lemma and removes the near-identical h2/h3 rewriting, so only one copy of the exp(a)·exp(b−a)=exp(b) algebra must be maintained.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2503.02793/Papers/arxiv_2503_02793/HerbstAndExtremizers.lean",
+          "declaration": "exp_sub_mul_le, second branch",
+          "excerpt": "have h2 : Real.exp b * (Real.exp (a - b) - 1) = Real.exp a - Real.exp b := by"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 57892,
+    "cache_read_input_tokens": 205591,
+    "output_tokens": 8299,
+    "output_tokens_details": {
+      "thinking_tokens": 2187
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 57892
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2482991,
+  "duration_ms": 54550,
+  "turns": 10,
+  "attempts": 1,
+  "judged": "2026-12-07T17:40:02",
+  "unit": "file",
+  "source_sha256": "69ef2ec9a078ab7b1d5f796ce4e587725b70ebe86c8df1cb3f24644cba4c7696",
+  "rubric": "repeated-proof-machinery"
+}

@@ -1,0 +1,105 @@
+{
+  "id": "formal-papers-file-0035",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and compared the three induction proofs over `rdaExecAux`: `rdaExecAux_spec`, `rdaExecAux_time_le_cmsa` and `rdaExecAuxHull_time_le`. I also compared `rdaStep_core` with the inline step reasoning in the hull proof. Three duplications seemed substantial: the hull-step derivation, the trace-invariance step, and the unfolding of one `rdaExecAux` iteration. I did not read the signatures of `rdaStepHull`, `mcsMinVert`, `cmsaHull_correct` or `IsCMSACorrect` in the imported files. The proposed shared lemmas are sketches that I did not compile. The shared hull-step lemma assumes `rdaStepHull` takes a subtype element `⟨v, hvU⟩`. That is how the file itself uses it at line 981, and `rdaStep_core` then recovers its `mcsMinVert` form via `hv_eq`. I did not report two smaller duplications: the `hacc'_nd` blocks (about 8 lines, three copies) and the max-one arithmetic facts, which appear in `rdaExec_time_le_connected` and `rdaExecHull_time_le_prime`. They looked too routine for this rubric.",
+  "findings": [
+    {
+      "declaration": "rdaExecAuxHull_time_le (duplicating rdaStep_core)",
+      "start_line": 980,
+      "end_line": 1013,
+      "excerpt": "have hH_hull : {z : Fin n | z ∈ H} =\n          rdaStepHull G.toSimpleGraph {z : Fin n | z ∈ U} ⟨v, hvU⟩ := by",
+      "problem": "`rdaStepHull` is reproved inline for the hull case. The block shows that the hull output equals `rdaStepHull ...`. It then derives `v ∉ next`, `next ⊆ U` and `next.length + 1 ≤ U.length` via `nodup_subset_card`. `rdaStep_core` (lines 225–267) already contains the same block almost line by line. The only difference is that `rdaStep_core` first identifies `v` with `mcsMinVert` using injectivity of `α`, which is why the hull proof did not reuse it. About 35 lines of nontrivial set and list reasoning are therefore maintained twice. Lines 987–999 are the same case split as lines 232–249, minus the `hv_eq` rewrites.",
+      "proposed_change": "Factor out a step lemma that does not need injectivity, for any `v ∈ U` with `hvU : v ∈ U`. Take `H`, `next` and `seed` as the `.ret` values of the three subroutines, and take `IsCMSACorrect cmsa`. Conclude `H.Nodup ∧ {z | z ∈ H} = rdaStepHull G.toSimpleGraph Uset ⟨v, hvU⟩ ∧ next.Nodup ∧ {z | z ∈ next} = rdaNextVerts G.toSimpleGraph Uset {z | z ∈ H} ∧ next.length + 1 ≤ U.length`. The proof is the current hH_hull / hv_not_next / hnext_sub / nodup_subset_card chain with `hv_eq` removed. Then redefine `rdaStep_core` by applying this lemma to `v := (tMcsMinVert ..).ret` and adding only the `hv_eq` step, so it still returns the `mcsMinVert` form. In `rdaExecAuxHull_time_le`, replace lines 976–1013 with one call using `isCMSACorrect_cmsaHull` (or `cmsaHull_correct`). The hull case never needs `hv_eq`.",
+      "benefit": "One copy of the correctness argument for a single RDA step replaces two. Future changes to `rdaStepHull`, `rdaNextVerts` or `tClosedNbrsInU_spec` need updating in one place, and `rdaExecAuxHull_time_le` becomes a pure cost argument.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.19189/Papers/arxiv_2602_19189/ComputableRDA.lean",
+          "declaration": "rdaStep_core",
+          "excerpt": "have hH_hull : {z : Fin n | z ∈ H} =\n      rdaStepHull G.toSimpleGraph Uset (mcsMinVert α Uset hUne) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.19189/Papers/arxiv_2602_19189/ComputableRDA.lean",
+          "declaration": "rdaStep_core",
+          "excerpt": "have hlen : (v :: next).length ≤ U.length :=\n    nodup_subset_card (v :: next) U (List.nodup_cons.mpr ⟨hv_not_next, hnext_nd⟩) hsub_cons"
+        }
+      ]
+    },
+    {
+      "declaration": "rdaExecAux_spec and rdaExecAux_time_le_cmsa (trace step)",
+      "start_line": 654,
+      "end_line": 680,
+      "excerpt": "have htrace' : ∀ A : Set (Fin n),\n          A ∈ rdaTraceAux G.toSimpleGraph α {z : Fin n | z ∈ next}\n            (acc'.map fun W ↦ {z : Fin n | z ∈ W}) ↔ A ∈ rdaAtoms G.toSimpleGraph α := by",
+      "problem": "Both proofs show that one executable iteration preserves `rdaTraceAux`. Each one rewrites with `rdaTraceAux_of_nonempty`, applies `mem_rdaTraceAux_congr`, proves `hkeep_iff` from `tCheckNotSubsetAny_spec`, and then splits on `keep`. The `htrace'` block (lines 654–680) and the tail of `rdaExecAux_spec` (lines 346–368) differ only in `Iff.symm` and in how the result is plugged in. The 12-line `hkeep_iff` proof and the final `split_ifs` / `tauto` branches are character-for-character the same.",
+      "proposed_change": "Add one private lemma, placed after `rdaStep_core`. Under the hypotheses of `rdaStep_core` (`hcmsa`, `hinj`, `hU_ne`, `hU_nd`) and `hacc_nd : ∀ W ∈ acc, W.Nodup`, it would state: for `keep`/`acc'` defined as in `rdaExecAux`, `∀ A, A ∈ rdaTraceAux G.toSimpleGraph α {z | z ∈ U} (acc.map set) ↔ A ∈ rdaTraceAux G.toSimpleGraph α {z | z ∈ next} (acc'.map set)`. The proof is the current body: `rdaTraceAux_of_nonempty`, `← hnext_eq`, `mem_rdaTraceAux_congr`, `hkeep_iff`, `split_ifs`. In `rdaExecAux_spec`, finish with `rw [hset_ih A]; exact (lemma A).symm` (modulo orientation). In `rdaExecAux_time_le_cmsa`, `htrace'` becomes `fun A ↦ (lemma A).symm.trans (htrace A)` (modulo orientation).",
+      "benefit": "The roughly 25-line trace-preservation argument is stated and checked once. Both inductions become shorter, and the invariant about `acc'` is documented by a named lemma instead of being rederived in two places.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.19189/Papers/arxiv_2602_19189/ComputableRDA.lean",
+          "declaration": "rdaExecAux_spec",
+          "excerpt": "have hkeep_iff : keep = true ↔\n          ∀ X ∈ acc.map (fun L ↦ {z : Fin n | z ∈ L}),\n            ¬ (rdaStepHull G.toSimpleGraph {z : Fin n | z ∈ U} (mcsMinVert α _ hUne) ⊆ X) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.19189/Papers/arxiv_2602_19189/ComputableRDA.lean",
+          "declaration": "rdaExecAux_time_le_cmsa",
+          "excerpt": "have hkeep_iff : keep = true ↔\n            ∀ X ∈ acc.map (fun L ↦ {z : Fin n | z ∈ L}),\n              ¬ (rdaStepHull G.toSimpleGraph {z : Fin n | z ∈ U} (mcsMinVert α _ hUne) ⊆ X) := by"
+        }
+      ]
+    },
+    {
+      "declaration": "rdaExecAux_time_le_cmsa and rdaExecAuxHull_time_le (one-iteration unfolding)",
+      "start_line": 682,
+      "end_line": 699,
+      "excerpt": "conv_lhs => rw [rdaExecAux]\n        simp only [TimeM.time_bind]",
+      "problem": "The same `htime_eq` is proved in two places. It says that the time of one `rdaExecAux (fuel'+1) (u₀::us) acc` iteration is the sum of the five subroutine times, plus 1, plus the recursive call on `next acc'`. The proofs are the same sequence: `conv_lhs`, `simp only [TimeM.time_bind]`, a long `change` that spells out the `if keep` bind, `split_ifs`, then two `simp`/`omega` branches. The hull proof (lines 1052–1070) only specializes `cmsa := @cmsaHull`. The same pattern also yields `haux_eq` for `.ret` in `rdaExecAux_spec` (lines 332–341). `rdaExecHull_time_le_prime` (inside `htot`) redoes it again, for a single iteration with `next = []`. This is fragile, because the `change` statement has to match the `do` block of `rdaExecAux` exactly.",
+      "proposed_change": "Prove one private unfolding lemma next to `rdaExecAux`. For any `cmsa`, `G`, `α`, `fuel'`, `u₀`, `us` and `acc` it would give two equations, with `U`, `v`, `seed`, `H`, `next`, `keep`, `acc'` as in the file. The first is `(rdaExecAux cmsa G α (fuel'+1) (u₀::us) acc).time = (tMcsMinVert ..).time + (tClosedNbrsInU ..).time + (cmsa ..).time + (tRdaNextVerts ..).time + (tCheckNotSubsetAny H acc).time + 1 + (rdaExecAux cmsa G α fuel' next acc').time`. The second is the corresponding `.ret = (rdaExecAux cmsa G α fuel' next acc').ret`. Prove each with the current `conv_lhs`/`change`/`split_ifs` script. Then `htime_eq` in both bound proofs, `haux_eq` in `rdaExecAux_spec`, and the `hstep_univ_time` step in `rdaExecHull_time_le_prime` become one-line applications (`rw [lemma]` or `exact lemma ..`). The hull proofs use `cmsa := @cmsaHull`. A companion lemma `acc'` nodup and `acc'.length ≤ acc.length + 1` could replace the three copies of `hacc'_nd` at lines 324, 633 and 1020.",
+      "benefit": "The `change` clause that depends on the exact shape of the `do` block is isolated in one lemma. If `rdaExecAux` is edited, only that lemma must be repaired, not three or four proofs. The two cost inductions then read as arithmetic only.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.19189/Papers/arxiv_2602_19189/ComputableRDA.lean",
+          "declaration": "rdaExecAuxHull_time_le",
+          "excerpt": "conv_lhs => rw [rdaExecAux]\n        simp only [TimeM.time_bind]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.19189/Papers/arxiv_2602_19189/ComputableRDA.lean",
+          "declaration": "rdaExecAux_spec",
+          "excerpt": "conv_lhs => rw [rdaExecAux]\n        simp only [TimeM.ret_bind]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 42213,
+    "cache_read_input_tokens": 84173,
+    "output_tokens": 6928,
+    "output_tokens_details": {
+      "thinking_tokens": 1788
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 42213
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1832418,
+  "duration_ms": 45996,
+  "turns": 6,
+  "attempts": 1,
+  "judged": "2026-12-07T17:37:58",
+  "unit": "file",
+  "source_sha256": "13cd41f8483412beb4af6ce0d4d568752d500962dc81e30488b1163446946a5f",
+  "rubric": "repeated-proof-machinery"
+}

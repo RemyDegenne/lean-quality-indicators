@@ -1,0 +1,84 @@
+{
+  "id": "paperlib-file-0051",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with targeted checks of the repeated blocks. I searched Mathlib for existing API (OrthonormalBasis.sum_repr', Lp.norm_compLp_le) and found no ready-made replacement for the two patterns reported. Both findings are modest. The individual blocks are short, so the benefit is mainly maintenance. Neither replacement was compiled. The compLpL pointwise-lift pattern appears five times (lines 466, 498, 765, 914, 1002), but lp_norm_le_mul_of_ae already factors out part of it, so I did not report it. Other recurring patterns, such as the castOrderLECLM recursion and the `(sq_le_sq₀ ..).1` idiom, are routine or too short to report.",
+  "findings": [
+    {
+      "declaration": "norm_le_norm_iteratedGradientToHS (also inner_evalBasis_eq, ofHSFun_left_inv)",
+      "start_line": 308,
+      "end_line": 309,
+      "excerpt": "conv_lhs => rw [← b.sum_repr' x]\n        rw [map_sum]; exact Finset.sum_congr rfl fun i _ ↦ A.map_smul _ _",
+      "problem": "The same argument appears three times: expand a continuous linear map along an orthonormal basis, `C x = ∑ i, ⟪b i, x⟫ • C (b i)`. It is done by rewriting with `sum_repr'`, `map_sum`, then `map_smul` termwise. The copies are `hL` in `inner_evalBasis_eq` (lines 120-121), `ofHSFun_left_inv` (lines 163-164, in the reversed direction) and `hx` in `norm_le_norm_iteratedGradientToHS` (lines 308-309). Each re-derives the fact with its own `conv`/`Finset.sum_congr` boilerplate, and the three instances differ only in basis and vector.",
+      "proposed_change": "Add one private lemma before `inner_evalBasis_eq`:\n`private theorem map_eq_sum_inner_smul {ι F : Type*} [Fintype ι] [AddCommGroup F] [Module ℝ F] (b : OrthonormalBasis ι ℝ E) (C : E →ₗ[ℝ] F) (x : E) : C x = ∑ i, ⟪b i, x⟫_ℝ • C (b i)`.\nProof: `conv_lhs => rw [← b.sum_repr' x]; rw [map_sum]; exact Finset.sum_congr rfl fun i _ ↦ C.map_smul _ _`.\nIt applies to a `ContinuousLinearMap` through coercion. Then `hL` becomes `map_eq_sum_inner_smul b₂ C.toLinearMap (b₁ i)` and `hx` becomes `map_eq_sum_inner_smul b A.toLinearMap x`. The `ofHSFun_left_inv` step becomes `(map_eq_sum_inner_smul b A.toLinearMap x).symm`, after the `Finset.sum_congr` with `hterm`.",
+      "benefit": "The basis-expansion fact is stated and proved once, and the three proofs read as uses of a named fact. A later change, such as switching to `Basis`-level API, is made in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/WkpHilbert.lean",
+          "declaration": "inner_evalBasis_eq",
+          "excerpt": "conv_lhs => rw [← b₂.sum_repr' (b₁ i)]\n          rw [map_sum]; exact Finset.sum_congr rfl fun m _ ↦ C.map_smul _ _"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/WkpHilbert.lean",
+          "declaration": "ofHSFun_left_inv",
+          "excerpt": "conv_rhs => rw [← b.sum_repr' x]\n      rw [map_sum]; exact Finset.sum_congr rfl fun i _ ↦ (A.map_smul _ _).symm"
+        }
+      ]
+    },
+    {
+      "declaration": "norm_lineDerivAux_le, norm_restrict_wkp_le, norm_wkpToSobolevJetCLM_le, norm_le_norm_wkpToSobolevJetCLM",
+      "start_line": 905,
+      "end_line": 921,
+      "excerpt": "refine (sq_le_sq₀ (norm_nonneg _) (by positivity)).1 ?_\n      rw [norm_sq_succ, mul_pow, norm_sq_succ u, mul_add, lowerOrderCLM_lineDerivAux]",
+      "problem": "Four inductive proofs of norm bounds (`norm_lineDerivAux_le` at 905-921, `norm_restrict_wkp_le` at 983-1019, `norm_wkpToSobolevJetCLM_le` at 483-507, `norm_le_norm_wkpToSobolevJetCLM` at 459-471) end with the same assembly. First pass to squared norms with `sq_le_sq₀ ... .1`. Then split both sides with the two-component Pythagorean identity. Then convert each component bound back to squares with `sq_le_sq₀ ... .2` plus `mul_pow`, and close with `add_le_add`. Each copy repeats the `positivity` side goals and the square conversions beside its genuinely different component estimates.",
+      "proposed_change": "Add one real-number lemma, e.g. `private theorem norm_le_of_sq_split {x y a b c s : ℝ} (hc : 0 ≤ c) (hs : 0 ≤ s) (hx : 0 ≤ x) (hy : 0 ≤ y) (hxa : x ≤ c * a) (hyb : y ≤ c * b) (hsum : s ^ 2 = a ^ 2 + b ^ 2) (t : ℝ) (ht : t ^ 2 = x ^ 2 + y ^ 2) (ht0 : 0 ≤ t) : t ≤ c * s`.\nIts proof is: `abs_le_of_sq_le_sq`/`sq_le_sq₀`, `mul_pow`, then `nlinarith` or `pow_le_pow_left₀` on each component.\nEach use then supplies only the two component bounds plus `norm_sq_succ`. For example, the `k+1` case of `norm_lineDerivAux_le` becomes `norm_le_of_sq_split (norm_nonneg v) (norm_nonneg _) (norm_nonneg _) (norm_nonneg _) hlow' hhigh (norm_sq_succ u) _ (norm_sq_succ _) (norm_nonneg _)`. The lemma applies equally to `‖wkpToSobolevJetCLM ..‖` via `WithLp.prod_norm_sq_eq_of_L2`.",
+      "benefit": "Each of these proofs would state only its component estimates, which is where they differ. The hand-managed `mul_pow`/`mul_add`/`sq_le_sq₀` rewriting disappears from them, which makes them shorter and less fragile to rewrite-order changes.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/WkpHilbert.lean",
+          "declaration": "norm_restrict_wkp_le",
+          "excerpt": "exact add_le_add ((sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)).2 hlow)\n        ((sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)).2 hhigh)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Sobolev/WkpHilbert.lean",
+          "declaration": "norm_wkpToSobolevJetCLM_le",
+          "excerpt": "exact add_le_add h1\n        (by rw [← mul_pow]; exact (sq_le_sq₀ (norm_nonneg _) (by positivity)).2 h2)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 53189,
+    "cache_read_input_tokens": 151363,
+    "output_tokens": 9380,
+    "output_tokens_details": {
+      "thinking_tokens": 5632
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 53189
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2419248,
+  "duration_ms": 73143,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:43:33",
+  "unit": "file",
+  "source_sha256": "39b99b2cfb39f1e4d7285c6bb0f388d73120743bcb66344c59f50ed09274c266",
+  "rubric": "repeated-proof-machinery"
+}

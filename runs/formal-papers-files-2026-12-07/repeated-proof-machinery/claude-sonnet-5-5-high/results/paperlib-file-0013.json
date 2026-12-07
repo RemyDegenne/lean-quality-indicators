@@ -1,0 +1,89 @@
+{
+  "id": "paperlib-file-0013",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with attention to the loop-induction theorems, the vndSweep/vndLoop lemmas and the Witnesses section. Two repeated-proof patterns are reported. The rewritten proofs and the helper lemmas were not compiled. The statements are sketched from the current lemma signatures, so tactic details may need adjustment. The five-fold `rcases vndSweepFrom_spec ... rw [vndSweep_def, heq]` pattern and the parallel vndLoop induction proofs were judged too short or too varied to report. The GVNS pair of lemmas gvnsLoop_preserves / gvnsLoop_snd_le / gvnsLoop_isLocalMinimum_of_converged is the strongest candidate, and the Witnesses duplication is secondary.",
+  "findings": [
+    {
+      "declaration": "gvnsLoop_preserves, gvnsLoop_snd_le, gvnsLoop_isLocalMinimum_of_converged",
+      "start_line": 526,
+      "end_line": 536,
+      "excerpt": "  | fuel + 1, k, x, hx => by\n    by_cases hk : k < m\n    · rw [gvnsLoop_succ_of_lt f shake vnd vndFuel fuel hk x]",
+      "problem": "Three theorems redo the same induction on the `gvnsLoop` fuel. Each does `by_cases hk : k < m`, rewrites with `gvnsLoop_succ_of_lt` or `gvnsLoop_succ_of_ge`, and applies the induction hypothesis to the round output `(gvnsRound .. ⟨k,hk⟩ x).2`. They differ only in the invariant being propagated: `Feas`, `f · ≤ f x₀` via `le_trans`, or `Feas ∧ IsLocalMinimum`. The unfolding and branch analysis of `gvnsLoop` is therefore copied three times. A change to the `gvnsLoop` definition, for example a different termination rule, would need three edits.",
+      "proposed_change": "Next to `gvnsLoop_succ_of_ge`, add a general invariant lemma:\n`theorem gvnsLoop_invariant (P : X → Prop) (hstep : ∀ (k : Fin m) (x : X), P x → P (gvnsRound f shake vnd vndFuel k x).2) : ∀ (fuel k : ℕ) {x : X}, P x → P (gvnsLoop f shake vnd vndFuel fuel k x).2`.\nThe proof is by induction on `fuel`. In the case `fuel + 1` it does `by_cases hk : k < m`. It uses `gvnsLoop_succ_of_lt` plus `hstep` plus the induction hypothesis in one branch, and `gvnsLoop_succ_of_ge` in the other.\nRewritten uses:\n- `gvnsLoop_preserves`: `fun fuel k x hx ↦ gvnsLoop_invariant Feas (fun k x hx ↦ gvnsRound_preserves hx (hShake k x hx) hVnd) fuel k hx`.\n- `gvnsLoop_snd_le`: take `P y := f y ≤ f x₀` with `x₀` fixed. Then `hstep` is `le_trans (gvnsRound_snd_le ..) hy`, and the base case is `le_rfl`.\n- `gvnsLoop_isLocalMinimum_of_converged`: take `P y := Feas y ∧ IsLocalMinimum f vnd y`. Then `hstep` is `⟨gvnsRound_preserves .., gvnsRound_isLocalMinimum_of_converged ..⟩`.\nThe lemma lives in the `[LT α]` section and uses only `gvnsRound` and `gvnsLoop`, so every existing hypothesis and import is unchanged.",
+      "benefit": "The recursion-and-branch proof of `gvnsLoop` is written once. Each downstream theorem reduces to a one-step round fact it already has (`gvnsRound_preserves`, `gvnsRound_snd_le`, `gvnsRound_isLocalMinimum_of_converged`). Future loop properties, such as a finite-image bound, become one-liners.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/Combinatorial/VariableNeighborhoodSearch.lean",
+          "declaration": "gvnsLoop_snd_le",
+          "excerpt": "    · rw [gvnsLoop_succ_of_lt f shake vnd vndFuel fuel hk x]\n      exact le_trans (gvnsLoop_snd_le f shake vnd vndFuel fuel _ _)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/Combinatorial/VariableNeighborhoodSearch.lean",
+          "declaration": "gvnsLoop_isLocalMinimum_of_converged",
+          "excerpt": "      exact gvnsLoop_isLocalMinimum_of_converged hShake hVnd hConv fuel _\n        (gvnsRound_preserves hx (hShake ⟨k, hk⟩ x hx) hVnd)"
+        }
+      ]
+    },
+    {
+      "declaration": "vndSweep_escapeVnd_one, vndLoop_escapeVnd_one, vndLoop_rejectVnd_one, vndLoop_witnessVnd_zero",
+      "start_line": 844,
+      "end_line": 859,
+      "excerpt": "  rw [vndLoop_succ, vndSweep_escapeVnd_one]; dsimp only\n  have hfalse : (vndSweep witnessObj escapeVnd 2).1 = false :=",
+      "problem": "The witness section proves four `vndLoop` facts of the same shape: one improving sweep reaches `y`, then a non-improving sweep at the local minimum `y` returns `(true, y)`. Each time the proof is spelled out by hand with `vndLoop_succ`, `dsimp only`, a `vndSweep_fst_eq_false_iff_isLocalMinimum` step, and `Prod.ext` with `vndSweep_snd_eq_of_fst_eq_false`. `vndLoop_escapeVnd_one` and `vndLoop_rejectVnd_one` (lines 902–920) repeat the same sequence. `vndLoop_witnessVnd_zero` and the `hvnd0` block in example (b) are variants of it. Separately, the single-neighborhood step `vndSweep_escapeVnd_one` and the inner `hsw1` of `vndLoop_rejectVnd_one` are the same block: unfold `vndSweepFrom_of_lt`, show the accept flag is true, then `Prod.ext`.",
+      "proposed_change": "Add two general lemmas in the `LocalMinimumAndVND` section, or as private helpers in `Witnesses`.\n(1) `vndLoop_succ_of_isLocalMinimum [LinearOrder α] {fuel x y} (hs : vndSweep f N x = (true, y)) (hy : IsLocalMinimum f N y) : vndLoop f N (fuel+2) x = (true, y)`. The proof is: `rw [vndLoop_succ, hs]; dsimp only; rw [vndLoop_succ]; dsimp only`. Then get `hfalse` from `vndSweep_fst_eq_false_iff_isLocalMinimum.mpr hy`, rewrite with `hfalse`, and finish with `Prod.ext rfl (vndSweep_snd_eq_of_fst_eq_false hfalse)`.\n(2) `vndSweep_eq_true_of_lt_zero {h : 0 < m} (hlt : f (N ⟨0,h⟩ x) < f x) : vndSweep f N x = (true, N ⟨0,h⟩ x)`, proved from `vndSweep_def`, `vndSweepFrom_of_lt`, `acceptIfBetter_fst_eq_true_iff` and `acceptIfBetter_snd_of_lt`.\nThen `vndLoop_escapeVnd_one` is `vndLoop_succ_of_isLocalMinimum (vndSweep_eq_true_of_lt_zero (by decide)) isLocalMinimum_escapeVnd_two`. `vndLoop_rejectVnd_one` uses the same call with `hmin0`. `vndLoop_witnessVnd_zero` uses `vndSweep_witnessVnd_zero` and `isLocalMinimum_witnessVnd_two`. `vndSweep_escapeVnd_one` and `hsw1` become one `vndSweep_eq_true_of_lt_zero` call each. The `Fin 3` witnesses already satisfy the `LinearOrder ℕ` hypotheses.",
+      "benefit": "The witness proofs shrink to one-line applications. Each separation example then states its mathematical content, namely which sweep improves and which point is a local minimum, instead of repeating `rw`/`dsimp` bookkeeping. The helpers are also reusable API for any concrete VND trace.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/Combinatorial/VariableNeighborhoodSearch.lean",
+          "declaration": "vndLoop_rejectVnd_one",
+          "excerpt": "  rw [vndLoop_succ, hsw1]; dsimp only\n  rw [vndLoop_succ]; dsimp only\n  rw [hsw0]\n  exact Prod.ext rfl (vndSweep_snd_eq_of_fst_eq_false hsw0)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/Combinatorial/VariableNeighborhoodSearch.lean",
+          "declaration": "vndLoop_witnessVnd_zero",
+          "excerpt": "  rw [vndLoop_succ, vndSweep_witnessVnd_zero]; dsimp only\n  rw [vndLoop_succ, vndSweep_witnessVnd_two]; rfl"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Optimization/Combinatorial/VariableNeighborhoodSearch.lean",
+          "declaration": "vndSweep_escapeVnd_one",
+          "excerpt": "  have ht : (acceptIfBetter witnessObj (escapeVnd ⟨0, by decide⟩) 1).1 = true :=\n    acceptIfBetter_fst_eq_true_iff.mpr hlt"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 41327,
+    "cache_read_input_tokens": 34099,
+    "output_tokens": 5663,
+    "output_tokens_details": {
+      "thinking_tokens": 1746
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 41327
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1633654,
+  "duration_ms": 35711,
+  "turns": 3,
+  "attempts": 1,
+  "judged": "2026-12-07T17:29:20",
+  "unit": "file",
+  "source_sha256": "e6905ed184ca72ff1ff8023a4bd82eec08bcdf7c5e644596ba9798aac5d7b564",
+  "rubric": "repeated-proof-machinery"
+}

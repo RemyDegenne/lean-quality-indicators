@@ -1,0 +1,152 @@
+{
+  "id": "formal-papers-file-0092",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the definitions of probOne, probZero, condProbOne, condProbZero, mul_condProbOne and mul_condProbZero in Basic.lean. I compared the group-1 and group-0 proof pairs (measurability, bounds, mean zero), the five Gaussian-tail comparisons in quarter_sqrt_decay_ratio_lin, and the two union-bound-with-min-rate arguments. I did not run Lean, so the proposed helper lemmas are untested sketches. Generalising the group-1/group-0 pairs would need a new generic score definition that is rfl-equal to linScoreOne and linScoreZero. I think the unfoldings would work, but I did not confirm it. I did not report the quarter_sqrt_decay_ratio_lin case split (lines 704–743) or the linSumOne_eq_expr / linSumZero_eq_expr pair (821–849), because their duplicated branches are short and mostly routine unfolding.",
+  "findings": [
+    {
+      "declaration": "integral_linWeightedScore_eq_zero (local blocks h1 and h0)",
+      "start_line": 439,
+      "end_line": 486,
+      "excerpt": "    simp_rw [linScoreOne_def]\n    rw [integral_const_mul (1 / probOne Y P),\n      integral_sub hi_j (hi_g.const_mul _),",
+      "problem": "The proofs of `h1` (group 1, lines 439–462) and `h0` (group 0, lines 463–486) are the same 24-line integral computation. Both build the same four integrability facts and run the same `integral_const_mul`/`integral_sub`/`integral_const`/`probReal_univ` rewrite chain. The two copies differ only in the constant 1 versus 0, `probOne` versus `probZero`, and `mul_condProbOne` versus `mul_condProbZero`. The first rewrite cascade is brittle, and a fix to one copy has to be repeated in the other.",
+      "proposed_change": "Add a private lemma over a probability measure `P` and abstract data:\n`lemma integral_score_aux {J G : Set Ω} (hJ : MeasurableSet J) (hG : MeasurableSet G) {p r : ℝ} (hJp : P.real J = p * r) (hGp : P.real G = p) : ∫ ω, (1/p) * ((J.indicator 1 ω - p*r) - r * (G.indicator 1 ω - p)) ∂P = 0`.\nProof sketch: this is the current `h1` proof, with `hint_ind hm_j`/`hint_ind hm_g` giving `P.real J` and `P.real G`, then `rw [hJp, hGp]; ring`.\nThen `h1 a` becomes `integral_score_aux hm_j hm_g (mul_condProbOne hY0 hp0 a).symm (probOne_def ..).symm` after `simp_rw [linScoreOne_def]`. `h0 a` becomes the same call with `mul_condProbZero hY0 hq0 a` and `probZero_def`. The two measurable-set facts `hm_j`/`hm_g` stay at the call sites.",
+      "benefit": "This removes about 24 duplicated lines and one brittle rewrite chain. The mean-zero argument is stated once as a clean identity about indicators, and a reader can check it without comparing two near-identical blocks.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "integral_linWeightedScore_eq_zero (h0)",
+          "excerpt": "one_smul, mul_condProbZero hY0 hq0 a, ← probZero_def]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Basic.lean",
+          "declaration": "mul_condProbOne",
+          "excerpt": "probOne Y P * condProbOne X Y P a = P.real {ω | X 0 ω = a ∧ Y 0 ω = 1}"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Basic.lean",
+          "declaration": "mul_condProbZero",
+          "excerpt": "probZero Y P * condProbZero X Y P a = P.real {ω | X 0 ω = a ∧ Y 0 ω = 0}"
+        }
+      ]
+    },
+    {
+      "declaration": "abs_linScoreOne_zero_le / abs_linScoreZero_zero_le (and their uses in memLp_two_linWeightedScore and integral_linWeightedScore_eq_zero)",
+      "start_line": 344,
+      "end_line": 396,
+      "excerpt": "  rw [linScoreOne_def, abs_mul]\n  have hi1 := abs_indicator_one_le {ω' | X 0 ω' = a ∧ Y 0 ω' = 1} ω",
+      "problem": "`abs_linScoreOne_zero_le` and `abs_linScoreZero_zero_le` have identical proofs (a triangle inequality with `abs_sub`, `gcongr` and `abs_indicator_one_le`). The only differences are the label 1 versus 0 and `probOne`/`condProbOne` versus `probZero`/`condProbZero`. The resulting bound constant is then written out again in `M` in `memLp_two_linWeightedScore` (lines 410–416) and in the `h1a`/`h0a` bounds (lines 487–500). The mathematical fact is just that `(1/p) * ((1_J - p r) - r (1_G - p))` is bounded by `|1/p| * ((1 + |p r|) + |r| (1 + |p|))`, which does not depend on the group.",
+      "proposed_change": "Prove one private lemma for arbitrary sets and reals: `|(1/p) * ((J.indicator 1 ω - p*r) - r * (G.indicator 1 ω - p))| ≤ |1/p| * ((1 + |p*r|) + |r| * (1 + |p|))`. Its proof is the current `calc`, with `hi1`/`hi2` instantiated at `J` and `G`. Derive both group lemmas by `exact` after `rw [linScoreOne_def]` or `rw [linScoreZero_def]`. Optionally add a `scoreBound p r` abbreviation so that `M`, `h1a` and `h0a` mention it instead of repeating the expression.",
+      "benefit": "This halves the proof text, and the constant is defined once and not retyped in three places. A change to the bound, or a shape mismatch between the lemma and its consumers, then has a single place to fix.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "abs_linScoreZero_zero_le",
+          "excerpt": "  rw [linScoreZero_def, abs_mul]\n  have hi1 := abs_indicator_one_le {ω' | X 0 ω' = a ∧ Y 0 ω' = 0} ω"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "memLp_two_linWeightedScore",
+          "excerpt": "  let M : ℝ := ∑ a : α,\n    ((|1 / probOne Y P| *"
+        }
+      ]
+    },
+    {
+      "declaration": "measurable_linScoreOne / measurable_linScoreZero and the private measurable_linScoreOne_zero / measurable_linScoreZero_zero",
+      "start_line": 229,
+      "end_line": 337,
+      "excerpt": "  exact measurable_const.mul\n    (((measurable_one.indicator hm1).sub measurable_const).sub\n      (measurable_const.mul ((measurable_one.indicator hm2).sub measurable_const)))",
+      "problem": "The public `measurable_linScoreOne`/`measurable_linScoreZero` (lines 229–253) require `∀ i, Measurable (X i)` and `∀ i, Measurable (Y i)`. Four near-identical measurability proofs therefore exist (lines 229–253 and 317–337). Because the public lemmas ask for all indices, the file re-proves the same fact for index `0` in the private `_zero` variants (lines 317–337). That proof differs from the public one only in `measurable_one` versus `measurable_const`. The public lemmas only ever use index `i`, so the stronger hypothesis is unnecessary.",
+      "proposed_change": "State `measurable_linScoreOne` and `measurable_linScoreZero` with per-index hypotheses `(hXi : Measurable (X i)) (hYi : Measurable (Y i))`. The call sites that currently pass `hX hY` then pass `(hX i) (hY i)`, namely `measurable_linSumOne`, `measurable_linSumZero` and `measurable_linWeightedScore`. Delete `measurable_linScoreOne_zero` and `measurable_linScoreZero_zero`. In `integral_linWeightedScore_eq_zero`, use `measurable_linScoreOne hX0 hY0 P a`. Optionally also factor the shared shape into one lemma for arbitrary measurable sets `J G` and constants `p r`, so that the 1 and 0 versions are one-line instances.",
+      "benefit": "This removes two redundant lemmas (about 20 lines) with no loss of generality. The duplicated measurability reasoning then exists once per group at most, and the API has one lemma where it had two.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "measurable_linScoreOne",
+          "excerpt": "    (((measurable_const.indicator hm1).sub measurable_const).sub\n      (measurable_const.mul ((measurable_const.indicator hm2).sub measurable_const)))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "measurable_linScoreOne_zero",
+          "excerpt": "    (((measurable_one.indicator hm1).sub measurable_const).sub\n      (measurable_const.mul ((measurable_one.indicator hm2).sub measurable_const)))"
+        }
+      ]
+    },
+    {
+      "declaration": "quarter_sqrt_decay_ratio_lin (hE1_le … hE5_le)",
+      "start_line": 754,
+      "end_line": 818,
+      "excerpt": "      have hm : -(n : ℝ) * (c1 * ((n : ℝ) ^ (1 / 4 : ℝ))⁻¹) ^ 2 / (2 * Mpq ^ 2) =\n          -(A1 * c1 ^ 2) * Real.sqrt (n : ℝ) := by",
+      "problem": "Five blocks each prove `P.real Ei ≤ 2 * exp (-C * √n)` by the same two-step argument. First, apply the hypothesis `hgrp`/`hjnt` and compare exponents. Second, show `C ≤ coefficient` and conclude by `nlinarith` using `√n ≥ 0` (or `√n ≤ n`). `hE1`, `hE3` and `hE4` repeat the same algebraic rewrite `-(n)*(c*n^(-1/4))^2/(2M^2) = -(c^2/(2M^2))*√n`, via `hsq_q` and `hn_mul_inv_sqrt`. `hE2` and `hE5` repeat the constant-threshold version `-n*g^2/(2M^2) = -B*n`. The only variation is the constant `c`, the scale `M` and the chosen lower bound for `C`.",
+      "proposed_change": "Add two private real-analysis lemmas.\n(1) `exp_quarter_le {n : ℕ} (hn : n ≠ 0) {c M C : ℝ} (hM : 0 < M) (hC : C ≤ c^2 / (2*M^2)) : Real.exp (-(n:ℝ) * (c * ((n:ℝ)^(1/4:ℝ))⁻¹)^2 / (2*M^2)) ≤ Real.exp (-C * Real.sqrt n)`. The proof is the `hm` rewrite from `hE1`, then `Real.exp_le_exp` and `nlinarith`.\n(2) `exp_const_le {n : ℕ} (hn : n ≠ 0) {g M C : ℝ} (hC : C ≤ g^2/(2*M^2)) : Real.exp (-(n:ℝ) * g^2/(2*M^2)) ≤ Real.exp (-C * Real.sqrt n)`. The proof uses `√n ≤ n` (`hsqrt_le`).\nThen `hE1_le`, `hE3_le` and `hE4_le` each reduce to `(hgrp/hjnt _ n ..).trans (mul_le_mul_of_nonneg_left (exp_quarter_le hn hM hC_le) (by norm_num))`. `hE2_le` and `hE5_le` do the same with `exp_const_le`. The `hC_le` inequalities remain as one-liners.",
+      "benefit": "The roughly 65-line block shrinks to about 20 lines. The algebra for the quarter-power substitution is stated and checked once, so the large declaration is easier to review and the exponent bookkeeping is easier to adapt to different constants.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "quarter_sqrt_decay_ratio_lin (hE4_le)",
+          "excerpt": "      have hm : -(n : ℝ) * (c2 * ((n : ℝ) ^ (1 / 4 : ℝ))⁻¹) ^ 2 / (2 * Mpq ^ 2) =\n          -(A1 * c2 ^ 2) * Real.sqrt (n : ℝ) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "quarter_sqrt_decay_ratio_lin (hE5_le)",
+          "excerpt": "      have hm : -(n : ℝ) * c3 ^ 2 / (2 * Mj ^ 2) = -B2 * (n : ℝ) := by"
+        }
+      ]
+    },
+    {
+      "declaration": "exists_sqrt_decay_finset_sum and exists_sqrt_decay_linWeightedSum_sub",
+      "start_line": 866,
+      "end_line": 1035,
+      "excerpt": "    refine ⟨C1a + C1s, add_pos hC1a hC1s, min Ca Cs, lt_min hCa hCs, fun n ↦ ?_⟩",
+      "problem": "Two proofs separately carry out the same argument for adding two sub-exponential tail bounds. The first is the induction step in `exists_sqrt_decay_finset_sum` (lines 866–895); the second is the per-term step in `exists_sqrt_decay_linWeightedSum_sub` (lines 985–1035). Each proof (a) splits the ε-event into two events by the triangle inequality, (b) takes the union bound, (c) takes the minimum rate `min Ca Cs`, (d) proves two `exp` monotonicity facts (`e1`/`e2` and `ep`/`eq`), and (e) adds the bounds with the constants `C1a + C1s`. Within the weighted proof, the scaling steps `h1'` and `h2'` (lines 997–1012) are themselves two copies of the same `(δ/(2(|k|+1)))*(|k|+1) = δ/2` argument for `b a` and `c a`.",
+      "proposed_change": "Define `SubexpDecay (f : ℕ → Ω → ℝ) : Prop := ∀ ε > 0, ∃ C₁ > 0, ∃ C > 0, ∀ n, P.real {ω | ε < |f n ω|} ≤ C₁ * exp (-C * √n)`. Add two private lemmas.\n(i) `SubexpDecay.add`: `SubexpDecay f → SubexpDecay g → SubexpDecay (f + g)`. Take the bounds for `ε/2`, use the `hsub` argument with `abs_add_le`, then `measureReal_union_le` and `min` rate. This is the current `hsub`/`e1`/`e2`/`calc` block.\n(ii) `SubexpDecay.mul_const (k : ℝ)`: for `ε`, apply the hypothesis at `ε/(|k|+1)`. This is the `h1'` argument, stated once.\nThen `exists_sqrt_decay_finset_sum` is a `Finset.induction` using `.add` (the empty case uses the zero function). The weighted per-term goal `f a` is `(u*b a) + (v*c a)`, so it follows from `(hbp.mul_const (b a)).add (hbq.mul_const (c a))` with `hbp`/`hbq` built from `exists_sqrt_decay_linSumOne_sub` and `exists_sqrt_decay_linSumZero_sub` for every ε. The `ε/2` splitting and the `min`-rate exponent comparisons then occur once.",
+      "benefit": "This removes about 60 lines of duplicated case analysis and `exp`-monotonicity bookkeeping. The `exists_sqrt_decay_linWeightedSum_sub` proof then reads as the mathematical decomposition (sum over `a` of scaled group-1 and group-0 errors). The union-bound arithmetic can be audited in a single lemma.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "exists_sqrt_decay_finset_sum",
+          "excerpt": "    have e1 : Real.exp (-Ca * Real.sqrt (n : ℝ)) ≤\n        Real.exp (-min Ca Cs * Real.sqrt (n : ℝ)) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2401.16524/Papers/arxiv_2401_16524/Linearization.lean",
+          "declaration": "exists_sqrt_decay_linWeightedSum_sub",
+          "excerpt": "  have ep : Real.exp (-Cp * Real.sqrt (n : ℝ)) ≤\n      Real.exp (-min Cp Cq * Real.sqrt (n : ℝ)) := by"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 56433,
+    "cache_read_input_tokens": 194730,
+    "output_tokens": 10220,
+    "output_tokens_details": {
+      "thinking_tokens": 2452
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 56433
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2627755,
+  "duration_ms": 72317,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:59:32",
+  "unit": "file",
+  "source_sha256": "62104e5e270393b7474dfe31806da0cefacd6a057f2670191d81909d4c7a598e",
+  "rubric": "repeated-proof-machinery"
+}

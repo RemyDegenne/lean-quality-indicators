@@ -1,0 +1,120 @@
+{
+  "id": "formal-papers-file-0000",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked related uses with Grep. The candidates were the word-lifting construction, the evalPlainIter/rfindOpt bridge, the collectPreimages induction lemmas, and the post_seq3/post_seq4 machinery. I did not report post_seq3 and post_seq4: they differ in conditioning and arity, and a clean shared lemma would need a new pair-complexity lemma or n-ary induction, which I could not justify. The Φ-partrec constructions in prefixComplexity_evalPlainIter_le and prefixComplexity_preimageCode_le are similar but their term-level plumbing differs, so I did not report them either. Nothing here was compiled. The proposed lemma statements are sketches that follow the existing code, and the exact simp/rw steps may need adjustment.",
+  "findings": [
+    {
+      "declaration": "prefixComplexityCondOf_map_le / exists_code_computesWordMap (and later hdec uses in prefixComplexityOf_searchPreimage_le)",
+      "start_line": 177,
+      "end_line": 189,
+      "excerpt": "Option.casesOn (canonicalDecode α (binaryWordEquiv.symm w)) [] fun x ↦ encodeWord (g x)",
+      "problem": "The word-level lift of a computable map `g : α → β` is built twice. Both proofs define the same `Option.casesOn (canonicalDecode …) [] fun x ↦ encodeWord (g x)` function and prove it computable with the same `Computable.option_casesOn …` term. Both then prove the same fact, `canonicalDecode α (binaryWordEquiv.symm (encodeWord x)) = some x`, with the same two-line `rw [encodeWord_def, binaryWordEquiv.symm_apply_apply]; exact canonicalDecode_eq_some_iff.mpr rfl` and finish with `simp [.., hdec]`. That decode fact is copied twice more in `prefixComplexityOf_searchPreimage_le`, once for `α` and once for `Nat.Partrec.Code`.",
+      "proposed_change": "Add one private block before `prefixComplexityCondOf_map_le`.\n1. `canonicalDecode_encodeWord_symm (x : α) : canonicalDecode α (binaryWordEquiv.symm (encodeWord x)) = some x`. Proof: `rw [encodeWord_def, binaryWordEquiv.symm_apply_apply]; exact canonicalDecode_eq_some_iff.mpr rfl`.\n2. `def wordLift (g : α → β) (w : List Bool) : List Bool := Option.casesOn (canonicalDecode α (binaryWordEquiv.symm w)) [] fun x ↦ encodeWord (g x)`.\n3. `computable_wordLift (hg : Computable g) : Computable (wordLift g)`, with the existing `Computable.option_casesOn …` term.\n4. `wordLift_encodeWord : wordLift g (encodeWord x) = encodeWord (g x) := by simp [wordLift, canonicalDecode_encodeWord_symm]`.\n\nThen `prefixComplexityCondOf_map_le` becomes `obtain ⟨c, hc⟩ := prefixComplexityCond_map_le (computable_wordLift hg); exact ⟨c, fun x z ↦ by simpa [wordLift_encodeWord] using hc (encodeWord x) z⟩`.\n`exists_code_computesWordMap` uses `hg := computable_wordLift hf`, and its final step is `simp [hc, M, wordLift_encodeWord]`. The searchPreimage hdec blocks (including the `Nat.Partrec.Code` one) become `canonicalDecode_encodeWord_symm _`.",
+      "benefit": "The encode/decode round trip, the computability of the lifted map and its value on encoded inputs are proved once. Both theorems shrink to the part specific to them (complexity transfer, or Kleene-code realization), and a reader no longer has to check that the two copies agree.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "exists_code_computesWordMap",
+          "excerpt": "Option.casesOn (canonicalDecode α (binaryWordEquiv.symm w)) [] fun x ↦ encodeWord (f x)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "exists_code_computesWordMap",
+          "excerpt": "(Computable.const []) ((computable_encodeWord.comp hf).comp Computable.snd).to₂"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "prefixComplexityOf_searchPreimage_le",
+          "excerpt": "rw [encodeWord_def, binaryWordEquiv.symm_apply_apply]"
+        }
+      ]
+    },
+    {
+      "declaration": "collectPreimages_eq_of_some / collectPreimages_mem_iff / exists_collectPreimages_some (use of evalPlainIter_eq_rfindOpt with rfindOpt_mono)",
+      "start_line": 796,
+      "end_line": 801,
+      "excerpt": "(evalPlainIter_eq_rfindOpt c n (encodeWord z)).symm ▸",
+      "problem": "The bridge from a bounded-step result to membership in `evalPlainIter` (and back) is spelled out inline four times. Each time it combines `evalPlainIter_eq_rfindOpt`, `Nat.rfindOpt_mono (fun hle hy ↦ evalPlainIterStep_mono hle hy)` and a `▸` rewrite. It appears twice in `collectPreimages_eq_of_some` (`h1` and `h2`), once in `collectPreimages_mem_iff` (`hout`) and once, in the other direction, in `exists_collectPreimages_some`. The same `rfindOpt_mono` expression is also used inside the proof of `evalPlainIter_eq_rfindOpt`. Each copy is fragile, because it depends on elaboration of `▸`.",
+      "proposed_change": "After `evalPlainIter_eq_rfindOpt`, add `private lemma mem_evalPlainIter_iff {c n x y} : y ∈ evalPlainIter c n x ↔ ∃ S, y ∈ evalPlainIterStep c n x S := by rw [evalPlainIter_eq_rfindOpt]; exact Nat.rfindOpt_mono (fun hle hy ↦ evalPlainIterStep_mono hle hy)`.\n\nThe sites then read `have h1 : o₁ ∈ evalPlainIter c n (encodeWord z) := mem_evalPlainIter_iff.mpr ⟨S, ho₁⟩`, and likewise for `h2` and `hout`. In `exists_collectPreimages_some` the use is `obtain ⟨S₁, hS₁⟩ := mem_evalPlainIter_iff.mp hmem`.",
+      "benefit": "Four copies of the step-bounded/Part bridge become one named statement. The call sites say what they use (membership iff some step bound works). The `▸` rewrites go away, which makes the proofs more robust to changes in `evalPlainIter`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "collectPreimages_mem_iff",
+          "excerpt": "(Nat.rfindOpt_mono (fun hle hy ↦ evalPlainIterStep_mono hle hy)).mpr ⟨S, houtStep⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "exists_collectPreimages_some",
+          "excerpt": "((Nat.rfindOpt_mono (fun hle hy ↦ evalPlainIterStep_mono hle hy)).mp"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "evalPlainIter_eq_rfindOpt",
+          "excerpt": "refine Iff.trans ?_ (Nat.rfindOpt_mono (fun hle hy ↦ evalPlainIterStep_mono hle hy)).symm"
+        }
+      ]
+    },
+    {
+      "declaration": "collectPreimages_eq_of_some, collectPreimages_prefix, collectPreimages_mem_iff, collectPreimages_nodup, collectPreimages_mono_S, exists_collectPreimages_some",
+      "start_line": 772,
+      "end_line": 934,
+      "excerpt": "rw [hdec, Option.map_some, Option.map_eq_some_iff] at hstep",
+      "problem": "Five lemmas about `collectPreimages` (and a sixth, `exists_collectPreimages_some`, for existence) induct on `B`. Each repeats the same unfolding of the successor step: `simp only [collectPreimages, collectPreimagesStep, decodeWord, Option.bind_eq_some_iff]`, then `rcases … ⟨L₀, hL₀, hstep⟩`, then `cases hdec : canonicalDecode α B` with a `none` branch (list unchanged) and a `some z` branch (`rw [hdec, Option.map_some, Option.map_eq_some_iff] at hstep`, then `rcases … ⟨out, hout, rfl⟩`, then `split_ifs`). Every proof re-derives the same two-case description of one search step, so the lemmas are long, and a change to `collectPreimagesStep` would break all of them.",
+      "proposed_change": "Prove one private characterization of the successor step, for example `collectPreimages_succ_eq_some_iff : collectPreimages α c n y (B+1) S = some L' ↔ ∃ L, collectPreimages α c n y B S = some L ∧ ((canonicalDecode α B = none ∧ L' = L) ∨ ∃ z out, canonicalDecode α B = some z ∧ out ∈ evalPlainIterStep c n (encodeWord z) S ∧ L' = if out = y then L ++ [encodeWord z] else L)`. The proof is the shared `simp only … cases hdec` block. Then rewrite the five lemmas as inductions that `rw` or `obtain` through this iff. They would keep only their own reasoning: determinism via `Part.mem_unique`, prefix extension, the membership iff, nodup, and monotonicity in `S`.",
+      "benefit": "The decoding/`Option.map` case analysis is done once, and each lemma shows only its distinguishing argument. Future changes to the search procedure touch one lemma rather than six.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "collectPreimages_nodup",
+          "excerpt": "simp only [collectPreimages, collectPreimagesStep, decodeWord, Option.bind_eq_some_iff] at hL"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "collectPreimages_mono_S",
+          "excerpt": "rw [hdec, Option.map_some, Option.map_eq_some_iff] at hstep"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2507.04780/Papers/arxiv_2507_04780/AlgorithmicRetrodiction.lean",
+          "declaration": "collectPreimages_prefix",
+          "excerpt": "simp only [collectPreimages, collectPreimagesStep, decodeWord, Option.bind_eq_some_iff] at h₂"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 46622,
+    "cache_read_input_tokens": 121707,
+    "output_tokens": 9260,
+    "output_tokens_details": {
+      "thinking_tokens": 3546
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 46622
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2213417,
+  "duration_ms": 58208,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:24:44",
+  "unit": "file",
+  "source_sha256": "8287225dda92d04a32ad8a36b04aacf1281d31ce5acbcd418a0afbece3d465cc",
+  "rubric": "repeated-proof-machinery"
+}

@@ -1,0 +1,79 @@
+{
+  "id": "paperlib-file-0017",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with the closest look at the later sections. I checked the repeated blocks at lines 542-580, 629-638 and 697-707 against the surrounding lemmas. I also read the signatures of ulamHarrisGenSize_apply and ulamHarrisGenSize_succ_eq_sum in LukasiewiczWalk.lean. I did not compile any replacement. The proposed lemma statements are sketches and may need small elaboration adjustments. I noticed other repetition but judged it too short or thin to report: the HasFiniteOffspringMean boilerplate, the hae_d a.e. bound (lines 611 and 623), the MemLp-from-bound blocks in the FKG theorem, and the positivity side conditions for B.",
+  "findings": [
+    {
+      "declaration": "var_bound_of_Ioi_eq_zero (and the inner hexp in integral_sq_gwMartingale)",
+      "start_line": 629,
+      "end_line": 638,
+      "excerpt": "have hsub : Integrable (fun k : ℕ ↦ (k : ℝ) ^ 2 - 2 * offspringMean μ * (k : ℝ)) μ :=\n      h2.sub (h1.const_mul _)",
+      "problem": "The identity ∫ (k-c)^2 = ∫ k^2 - c^2 for a probability law on ℕ with integrable k and k^2 and mean c is proved twice, with the same argument. Both proofs expand the square as k^2 - 2ck + c^2. Both prove integrability of the first two terms with `h2.sub (h1.const_mul _)`. Both then rewrite with integral_add, integral_sub, integral_const_mul, integral_const, probReal_univ and one_smul, and close with `ring`. The first copy is specialised to c = offspringMean μ. The second is a local `have hexp (ν) ... (c) (hc)` inside the induction step of integral_sq_gwMartingale. Any later variance computation would need a third copy.",
+      "proposed_change": "Add one private lemma before var_bound_of_Ioi_eq_zero:\n`private lemma integral_sq_sub_const_natCast {ν : Measure ℕ} [IsProbabilityMeasure ν] (hν2 : Integrable (fun k : ℕ ↦ (k : ℝ) ^ 2) ν) (hν1 : Integrable (fun k : ℕ ↦ (k : ℝ)) ν) {c : ℝ} (hc : ∫ k : ℕ, (k : ℝ) ∂ν = c) : ∫ k : ℕ, ((k : ℝ) - c) ^ 2 ∂ν = (∫ k : ℕ, (k : ℝ) ^ 2 ∂ν) - c ^ 2`.\nProof: move the existing body of the inner `hexp` into it. Then:\n- In var_bound_of_Ioi_eq_zero, use `hexp := integral_sq_sub_const_natCast h2 h1 offspringMean_def.symm`, or the appropriate `← offspringMean_def` rewrite. This replaces the whole `have hexp` block.\n- In integral_sq_gwMartingale, delete the local `hexp` and apply the lemma directly in the two `rw` calls, with the same `hc` arguments.\nAlternatively, derive it from Mathlib's variance API, if that is shorter.",
+      "benefit": "The moment-expansion argument is stated and proved once. Both consumers shrink by about ten lines, and the proof of integral_sq_gwMartingale's induction step is easier to follow. A fix to the expansion applies in both places.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/BranchingProcess/Martingale.lean",
+          "declaration": "integral_sq_gwMartingale",
+          "excerpt": "have hsub : Integrable (fun k : ℕ ↦ (k : ℝ) ^ 2 - 2 * c * (k : ℝ)) ν :=\n        hν2.sub (hν1.const_mul _)"
+        }
+      ]
+    },
+    {
+      "declaration": "setIntegral_ulamHarrisGenSize_succ (hsum_succ and hsum_curr)",
+      "start_line": 542,
+      "end_line": 580,
+      "excerpt": "let S : Finset L := (ulamHarrisGenFinset ω n).subtype (fun u ↦ u.length = n)\n      rw [tsum_eq_sum (s := S) fun u hu ↦",
+      "problem": "hsum_succ and hsum_curr repeat the same nontrivial reduction. Case on ω ∈ A. In the positive case, convert the `tsum` over the subtype L = {u // u.length = n} into a Finset sum over `(ulamHarrisGenFinset ω n).subtype _`. The proof uses `tsum_eq_sum` with the same vanishing argument off the subtype finset. It then transports the sum along the same bijection Subtype → Finset via `Finset.sum_bij` (hsum_succ) or `Finset.card_bij` (hsum_curr), with the same four bijection obligations. The negative case is again identical, with `indicator_of_notMem` and `tsum_zero`. The only difference is the summand, ω' u versus 1.",
+      "proposed_change": "Factor out a private lemma over a general summand `f : List ℕ → (List ℕ → ℕ) → ℝ`, for example\n`private lemma tsum_indicator_gen_eq (n) (A) (f) (ω) : ∑' u : {u : List ℕ // u.length = n}, ({ω' | u.1 ∈ ulamHarrisGenFinset ω' n} ∩ A).indicator (f u.1) ω = A.indicator (fun ω' ↦ ∑ w ∈ ulamHarrisGenFinset ω' n, f w ω') ω`.\nProof: by_cases ω ∈ A. If ω ∈ A, use `tsum_eq_sum` on the subtype finset, then `Finset.sum_bij` along `Subtype.val`. If ω ∉ A, every term vanishes, so use `tsum_zero`.\nThen:\n- hsum_succ follows from the lemma with `f w ω' := (ω' w : ℝ)`, plus `ulamHarrisGenSize_succ_eq_sum` and `Nat.cast_sum`.\n- hsum_curr follows with `f := fun _ _ ↦ 1`, plus `Finset.sum_const`, `ulamHarrisGenSize_apply` and `nsmul_eq_mul`, which removes the separate `hcard` bijection.",
+      "benefit": "The subtype-to-finset conversion is proved once, and the separate `Finset.card_bij` argument disappears. Each of the two statements becomes a short rewrite. Future sums over generation-n words, such as higher moments, can reuse the lemma.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/BranchingProcess/Martingale.lean",
+          "declaration": "setIntegral_ulamHarrisGenSize_succ (hsum_curr)",
+          "excerpt": "have hcard : S.card = (ulamHarrisGenFinset ω n).card :=\n        Finset.card_bij (fun u _ ↦ u.1)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/BranchingProcess/LukasiewiczWalk.lean",
+          "declaration": "ulamHarrisGenSize_succ_eq_sum",
+          "excerpt": "ulamHarrisGenSize ω (n + 1) = ∑ u ∈ ulamHarrisGenFinset ω n, ω u"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 44605,
+    "cache_read_input_tokens": 132353,
+    "output_tokens": 5210,
+    "output_tokens_details": {
+      "thinking_tokens": 1598
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 44605
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.17686380000000002,
+  "duration_ms": 39723,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:30:52",
+  "unit": "file",
+  "source_sha256": "32791cc6b4cecb35389c95bf702ea15edf3b5628e12350879f671d190e9e1e0d",
+  "rubric": "repeated-proof-machinery"
+}

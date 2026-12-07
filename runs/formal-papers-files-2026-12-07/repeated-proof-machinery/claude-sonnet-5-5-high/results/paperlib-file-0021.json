@@ -1,0 +1,84 @@
+{
+  "id": "paperlib-file-0021",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file, with most attention to the long private lemmas and the final theorem. I used Grep to locate the repeated blocks and Read to confirm their exact lines and shapes. I did not look up the TauCeti API used in the proposed helpers. I did not compile any replacement, so the lemma statements below are sketches. Other repetition I noticed is too short or too cheap to count: the constant-function Hessian-vanishing calculations, the mfderiv_comp inverse identities, and the repeated `hval_c2`/`hne_idx` bindings.",
+  "findings": [
+    {
+      "declaration": "jacobianDet_ne_zero_of_isManifoldNondegenerateCriticalPoint_last (hdt_last / hsum0 in hmul_inj / hdu_last)",
+      "start_line": 733,
+      "end_line": 748,
+      "excerpt": "      rw [Finset.sum_eq_single lastIdx]\n      · intro l _ hl\n        have hl_lt : l.1 < m - 1 := by",
+      "problem": "The same argument appears three times in one proof, at roughly lines 736–746 (`hdt_last`), 762–772 (`hsum0`/`hw_last` in `hmul_inj`) and 855–865 (`hdu_last`). In each place the row `∑ l, eval x (pderiv l Q) * d l = 0` is collapsed to its `lastIdx` term using `Finset.sum_eq_single`, `hx_pd` and an `omega` proof that `l ≠ lastIdx` gives `l.1 < m - 1`. Then `mul_eq_zero` and `resolve_left hpd_last_ne` give `d lastIdx = 0`. Line 710 and line 798 repeat the `hl_lt` derivation again. Each copy is about ten lines, so any change to `G`, the indexing, or `hx_pd` has to be made in four places.",
+      "proposed_change": "Inside the lemma, after `hpd_last_ne`, add a local helper:\n`have hlast_zero : ∀ d : Fin m → ℝ, ∑ l : Fin m, eval x (pderiv l Q) * d l = 0 → d lastIdx = 0`.\nProof sketch: `Finset.sum_eq_single lastIdx` with `hx_pd` and the `omega` index fact gives `∑ = eval x (pderiv lastIdx Q) * d lastIdx`; then `mul_eq_zero` and `resolve_left hpd_last_ne` finish it.\nA second helper, `hker_last : ∀ d, d ∈ LinearMap.ker (jacobiMatrixAt (fun _ : Fin 1 ↦ Q) x).mulVecLin → d lastIdx = 0`, would take `congrFun · 0` plus the `simp only [Matrix.mulVecLin_apply, …]` step and apply `hlast_zero`.\nUses after the change:\n- `hdt_last := hker_last dt hdt_ker`\n- `hdu_last := hker_last du hdu_ker`\n- in `hmul_inj`, `hw_last := hlast_zero w hw0'`, where `hw0'` is the simp-normalised row 0.\n- The vanishing of the other coordinates (lines 710–713 and 798–801) can use a shared `hx_pd'` that takes `l ≠ lastIdx` and returns `eval x (pderiv l Q) = 0`.",
+      "benefit": "This removes about 30 lines of copy-pasted index and sum bookkeeping and leaves a single place where the `lastIdx` indexing is argued. The main steps in each use then read as `dt lastIdx = 0`, `w lastIdx = 0`, `du lastIdx = 0`, which makes the Morse-criticality and Hessian arguments easier to follow.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/RealAlgebraic/HypersurfaceComponents.lean",
+          "declaration": "jacobianDet_ne_zero_of_isManifoldNondegenerateCriticalPoint_last (hmul_inj)",
+          "excerpt": "have hsum0 : ∑ l : Fin m, eval x (pderiv l Q) * w l =\n          eval x (pderiv lastIdx Q) * w lastIdx := by\n        rw [Finset.sum_eq_single lastIdx]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/RealAlgebraic/HypersurfaceComponents.lean",
+          "declaration": "jacobianDet_ne_zero_of_isManifoldNondegenerateCriticalPoint_last (hdu_last)",
+          "excerpt": "have hsum_eq : ∑ l : Fin m, eval x (pderiv l Q) * du l =\n              eval x (pderiv lastIdx Q) * du lastIdx := by\n            rw [Finset.sum_eq_single lastIdx]"
+        }
+      ]
+    },
+    {
+      "declaration": "contMDiff_lift_affineZeroLocus (hg_sq_ne) and jacobianDet_ne_zero_of_isManifoldNondegenerateCriticalPoint_last (hpd_last_ne)",
+      "start_line": 386,
+      "end_line": 398,
+      "excerpt": "obtain ⟨v, hv⟩ := hp y.1 y.2 (fun _ ↦ 1)",
+      "problem": "Both proofs derive a nonvanishing-gradient fact from surjectivity of the one-row Jacobian, and they do it by the same steps. They apply the surjectivity hypothesis to `fun _ ↦ 1`, take row 0 with `congrFun hv 0`, unfold `Matrix.mulVec`, `dotProduct` and `jacobiMatrixAt_apply`, show that the sum `∑ l, eval _ (pderiv l _) * v l` is zero because every partial derivative vanishes, and close with `linarith`. The copies are at lines 386–398 and lines 701–714. The second one also splits the vanishing by cases on `lastIdx`, so the core argument is duplicated with different bookkeeping.",
+      "proposed_change": "State one lemma before `contMDiff_lift_affineZeroLocus`:\n`private lemma exists_pderiv_ne_zero_of_surjective {m} (P : MvPolynomial (Fin m) ℝ) (x : Fin m → ℝ) (h : Function.Surjective (TauCeti.jacobiMatrixAt (fun _ : Fin 1 ↦ P) x).mulVec) : ∃ l, eval x (pderiv l P) ≠ 0`.\nProof sketch: by contradiction, assume all partials vanish; take `v` with `mulVec v = fun _ ↦ 1`; row 0 gives `0 = 1` after `Finset.sum_eq_zero`.\nFirst use: in `contMDiff_lift_affineZeroLocus`, if `∑ g_vec l ^ 2 = 0` then `g_vec l = 0` for all `l`, which contradicts the lemma.\nSecond use: in `hpd_last_ne`, from `h0` and `hx_pd` the lemma yields some `l ≠ lastIdx` with `eval x (pderiv l Q) ≠ 0`, but the index fact together with `hx_pd` forces this partial to be 0.",
+      "benefit": "The Jacobian-surjectivity argument is proved once. Both call sites then state only what is specific to them: the sum of squares in the lift lemma, and the pinning of the nonzero partial to the last coordinate in the Jacobian-determinant lemma.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/RealAlgebraic/HypersurfaceComponents.lean",
+          "declaration": "jacobianDet_ne_zero_of_isManifoldNondegenerateCriticalPoint_last (hpd_last_ne)",
+          "excerpt": "obtain ⟨v, hv⟩ := hpQ x hx_MQ (fun _ ↦ 1)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/RealAlgebraic/HypersurfaceComponents.lean",
+          "declaration": "contMDiff_lift_affineZeroLocus (hg_sq_ne)",
+          "excerpt": "have hsum0' : ∑ l : Fin m, eval y.1 (pderiv l P) * v l = 0 := hsum0"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 50217,
+    "cache_read_input_tokens": 152774,
+    "output_tokens": 5570,
+    "output_tokens_details": {
+      "thinking_tokens": 1764
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 50217
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.19653590000000004,
+  "duration_ms": 39653,
+  "turns": 6,
+  "attempts": 1,
+  "judged": "2026-12-07T17:32:20",
+  "unit": "file",
+  "source_sha256": "2fe649a14f91f4d9e3a7577871073716e7de091dae86933ac2ae18618f20b284",
+  "rubric": "repeated-proof-machinery"
+}

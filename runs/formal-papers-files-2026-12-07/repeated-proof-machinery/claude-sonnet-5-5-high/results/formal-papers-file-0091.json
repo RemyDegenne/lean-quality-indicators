@@ -1,0 +1,105 @@
+{
+  "id": "formal-papers-file-0091",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the related lines directly. I checked Mathlib for existing partial-derivative API: `hasFDerivAt_prodMk_left` and `hasFDerivAt_prodMk_right` exist in Mathlib/Analysis/Calculus/FDeriv/Prod.lean, but I found no lemma that restricts `fderiv f (a,b)` along `inl` or `inr` to a slice derivative. I did not look at other files in the project. I could not compile any of the proposed lemmas, so the sketches are untested and should be treated as proposals. Three duplication patterns are reported, in order of strength: the slice-derivative smoothness proofs, the `hvec` expansion block, and the inl/inr partial-derivative blocks. I did not report the duplicated coordinate formula for `discrepancy` in `contDiff_discrepancy` and `fderiv_discrepancy_z_apply`, because the two computations differ enough that a shared lemma would not be clearly shorter.",
+  "findings": [
+    {
+      "declaration": "contDiffAt_gradZ and continuousAt_hessianZ",
+      "start_line": 390,
+      "end_line": 446,
+      "excerpt": "((ContinuousLinearMap.fst ℝ _ _).comp (ContinuousLinearMap.fst ℝ _ _)).prod",
+      "problem": "Both proofs repeat the same argument that smoothness of a function on Θ×Z gives smoothness of its z-slice derivative `q ↦ fderiv ℝ (fun z' ↦ Ψ (q.1, z')) q.2`. Each one builds the same `projL` map ((θ,z),z') ↦ (θ,z'). Each then composes with it to get `ContDiffAt` of the `Function.uncurry` form at `(p, p.2)`. Each then applies `ContDiffAt.fderiv` with `contDiffAt_snd`, and finally uses `clm_apply contDiffAt_const` to evaluate on a basis vector. The two blocks differ only in the function (`Φ` versus `fun r ↦ gradZ Φ r i`) and in the orders (`k`,`k'` versus `1`,`0`). `continuousAt_hessianZ` also repeats the unfolding of the second coordinate derivative that `contDiffAt_gradZ` already does.",
+      "proposed_change": "Add a private lemma, for example `contDiffAt_fderiv_sliceZ`. Its statement: for `Ψ : EuclideanSpace ℝ (ThetaIdx m n) × EuclideanSpace ℝ (Fin n) → ℝ`, with `ContDiffAt ℝ k Ψ p` and `k' + 1 ≤ k`, the map `fun q ↦ fderiv ℝ (fun z' ↦ Ψ (q.1, z')) q.2` is `ContDiffAt ℝ k'` at `p`. Proof: the current `projL`, `hΦ'`, `ContDiffAt.fderiv hΦ' contDiffAt_snd hk` sequence, written once. Then rewrite `contDiffAt_gradZ` as `contDiffAt_piLp` plus `(lemma hΦ hk).clm_apply contDiffAt_const` plus the `simpa`. Rewrite `continuousAt_hessianZ` as follows. Obtain `hcoord : ContDiffAt ℝ 1 (fun r ↦ gradZ Φ r i) p` from the projection composition. Apply the lemma with `k = 1`, `k' = 0`. Apply `clm_apply contDiffAt_const`, then `.continuousAt`. Each of the two theorems then keeps only its own few lines.",
+      "benefit": "The `projL`/`uncurry` plumbing is the fragile part, and it would live in one place. This also makes it plain that the Hessian regularity is the gradient regularity applied to a coordinate of the gradient. It is a shorter route if a third derivative-slice regularity result is ever needed.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.10957/Papers/arxiv_2402_10957/PostOptimality.lean",
+          "declaration": "contDiffAt_gradZ",
+          "excerpt": "ContDiffAt.fderiv hΦ' contDiffAt_snd hk"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.10957/Papers/arxiv_2402_10957/PostOptimality.lean",
+          "declaration": "continuousAt_hessianZ",
+          "excerpt": "ContDiffAt.fderiv hg' contDiffAt_snd (by norm_num)"
+        }
+      ]
+    },
+    {
+      "declaration": "mixedDerivZTheta_perturbedObjective_eq_sensitivityMixedMatrix (terms ht1 and ht3)",
+      "start_line": 832,
+      "end_line": 930,
+      "excerpt": "cases α <;> simp [discrepancy_def, Matrix.mulVec, dotProduct, Pi.single_apply]",
+      "problem": "The proof of `ht1` and the proof of `ht3` each contain a verbatim copy of the same `hvec` computation: `toLp 2 (discrepancy M_z ztilde.ofLp (single α 1).ofLp) = ∑ r, discrepancyMatrix M_z ztilde.ofLp r α • single r 1`. They also repeat the same preparatory chain-rule step: `hcomp1` and `hcomp3` both write `fderiv (fun θ' ↦ g (u0 θ')) 0` as `(fderiv g (S_tilde ztilde)).comp (discrepancyCLM M_z ztilde)`. In both cases `hu0_zero ▸ …` is pushed through `hasFDerivAt.comp 0 hu0_has` and then through `simpa [Function.comp_def, hu0_zero]`. The `hvec` proof needs a case split on `α` and a nontrivial simp call, and that work is done twice inside one 150-line proof. Neither block uses anything specific to its own term.",
+      "proposed_change": "Add a private lemma `discrepancyCLM_single`. Its statement: `discrepancyCLM M_z z (EuclideanSpace.single α 1) = ∑ r : Fin m, discrepancyMatrix (m := m) M_z z.ofLp r α • EuclideanSpace.single r (1 : ℝ)`. Its proof is the current `hvec`: `euclideanSpace_eq_sum_single`, then `cases α`, then `simp`. Add a second private lemma, `fderiv_comp_u0` or similar: for `g` differentiable at `S_tilde ztilde`, `fderiv ℝ (fun θ' ↦ g (u0 θ')) 0 = (fderiv ℝ g (S_tilde ztilde)).comp (discrepancyCLM M_z ztilde)`. Doing this requires `u0` to be lifted to a private top-level definition `S_tilde ztilde + discrepancyCLM …`. Then `ht1` starts with `rw [fderiv_comp_u0 …, ContinuousLinearMap.comp_apply, discrepancyCLM_single]` and `ht3` starts with the same line. Both drop their local `hvec` and `hcomp`.",
+      "benefit": "The same fact about the discrepancy basis expansion is stated and proved once and named. `ht1` and `ht3` become noticeably shorter, so a future change to `discrepancyMatrix` needs one edit instead of two.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.10957/Papers/arxiv_2402_10957/PostOptimality.lean",
+          "declaration": "mixedDerivZTheta_perturbedObjective_eq_sensitivityMixedMatrix (ht1)",
+          "excerpt": "rw [euclideanSpace_eq_sum_single (WithLp.toLp 2 _)]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.10957/Papers/arxiv_2402_10957/PostOptimality.lean",
+          "declaration": "mixedDerivZTheta_perturbedObjective_eq_sensitivityMixedMatrix (ht3)",
+          "excerpt": "have hc := (((hu0_zero ▸ hJ2_diff i).hasFDerivAt.comp 0 hu0_has).fderiv)"
+        }
+      ]
+    },
+    {
+      "declaration": "hinl/hinr in mixedDerivZTheta_perturbedObjective_eq_sensitivityMixedMatrix, and hf_inl/hf_inr in post_optimality_implicit_sensitivity",
+      "start_line": 783,
+      "end_line": 801,
+      "excerpt": "have hinr : fderiv ℝ J (u0 θ', ztilde) ∘L ContinuousLinearMap.inr ℝ _ _ =",
+      "problem": "The mixed-derivative proof and `post_optimality_implicit_sensitivity` both prove that the composition of the total derivative with `inl` or `inr` is the derivative of the corresponding slice. Each time the proof builds `HasFDerivAt (fun x ↦ (x, b)) inl …` or `(fun y ↦ (a, y)) inr …` by hand. That is done by rewriting the function to `inlL x + const`, applying `add_const`, and then running `fderiv_comp`. It happens four times: `hinl_has`/`hslice_has` at ~513–522, `hf_inr` at ~525, `hinl`, and `hinr`. Mathlib already has `hasFDerivAt_prodMk_left` and `hasFDerivAt_prodMk_right`, which give these `HasFDerivAt` facts directly. The remaining mathematical step, `fderiv f (a,b) ∘L inl = fderiv (fun x ↦ f (x,b)) a`, is still repeated in each place.",
+      "proposed_change": "Add two private lemmas. `fderiv_comp_inl`: for `f : E × F → G` differentiable at `(a,b)`, `fderiv 𝕜 f (a,b) ∘L ContinuousLinearMap.inl 𝕜 E F = fderiv 𝕜 (fun x ↦ f (x,b)) a`. `fderiv_comp_inr`: the analogous statement for `inr`. Proof of each: `(hf.hasFDerivAt.comp a (hasFDerivAt_prodMk_left a b)).fderiv`, with `simpa [Function.comp_def]` if needed. Then `hinl`, `hinr`, and the `hslice_has`/`hinr_deriv` steps feeding `hf_inl`/`hf_inr` each follow from one lemma application. Only the matrix identification step (`coordJacobian_toEuclideanLin_eq_fderiv`) remains in `hf_inl` and `hf_inr`.",
+      "benefit": "This removes about 40 lines of hand-built `HasFDerivAt` plumbing that appears in two proofs. The use of the partial-derivative decomposition `fderiv f ∘ inl/inr = slice derivative` becomes visible in the statement. It also reuses Mathlib's `hasFDerivAt_prodMk_left` and `hasFDerivAt_prodMk_right`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.10957/Papers/arxiv_2402_10957/PostOptimality.lean",
+          "declaration": "post_optimality_implicit_sensitivity",
+          "excerpt": "exact inlL.hasFDerivAt.add_const (0, ztilde)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Analysis/Calculus/FDeriv/Prod.lean",
+          "declaration": "hasFDerivAt_prodMk_left",
+          "excerpt": "HasFDerivAt (fun e : E => (e, f₀)) (inl 𝕜 E F) e₀"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 42844,
+    "cache_read_input_tokens": 208829,
+    "output_tokens": 7482,
+    "output_tokens_details": {
+      "thinking_tokens": 1859
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 42844
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2028369,
+  "duration_ms": 49986,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:58:41",
+  "unit": "file",
+  "source_sha256": "160fed6c7b532fefa2cc0757e2c9f4a875da6b997aa193ae9db32d9c8447744a",
+  "rubric": "repeated-proof-machinery"
+}

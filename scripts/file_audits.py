@@ -206,11 +206,13 @@ def review(row, rubric, run, label, args):
 
 
 def report(run, rows, label):
-    names = {"mathlib": "Mathlib", "tauceti": "Tau Ceti", "lean-pool": "Lean Pool"}
+    cfg, _ = theorem_sample.load_config()
+    libs = list(dict.fromkeys(row["lib"] for row in rows))
+    names = {lib["id"]: lib["name"] for lib in cfg["library"] if lib["id"] in libs}
     lines = ["# File quality pilot", "", f"Judge: `{label}`. Unit: one complete source file.", "",
              "Cells: files with findings / completed reviews (number of findings). "
              "The same files are used for every rubric.", "",
-             "| Rubric | " + " | ".join(names.values()) + " |", "|---|---:|---:|---:|"]
+             "| Rubric | " + " | ".join(names.values()) + " |", "|---|" + "---:|" * len(names)]
     detail = []
     complete, count = True, 0
     for rubric in RUBRICS:
@@ -262,6 +264,8 @@ def main():
     parser.add_argument("--effort", default="high")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--rubrics", help="comma-separated subset; default all rubrics")
+    parser.add_argument("--libraries", default="mathlib,tauceti,lean-pool",
+                        help="comma-separated library ids of libraries.toml")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--report-only", action="store_true")
     parser.add_argument("--timeout", type=int, default=1800)
@@ -282,7 +286,7 @@ def main():
         parser.error("Use a simple label directory name")
     lock = (run / f"{label}-runner.log").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    rows, contract = prepare(run, args.files_per_library, args.seed, ["mathlib", "tauceti", "lean-pool"])
+    rows, contract = prepare(run, args.files_per_library, args.seed, args.libraries.split(","))
     print(f"Prepared {len(rows)} files, {len(RUBRICS)} rubrics", flush=True)
     if args.prepare_only:
         return

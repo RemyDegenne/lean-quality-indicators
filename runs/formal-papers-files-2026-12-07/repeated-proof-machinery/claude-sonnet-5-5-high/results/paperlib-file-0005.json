@@ -1,0 +1,110 @@
+{
+  "id": "paperlib-file-0005",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file and checked the helper lemmas in HeatKernelBounds (abs_causalHeatKernelXX_le, causalHeatKernel_le). I looked for repeated nontrivial blocks across the private lemmas and main theorems. Three patterns are reported:\n- The indicator-splitting integral identity, used 3 times.\n- The kernel-bound `hden` and `hk` machinery, used 3 times.\n- The `hk_le` and `hdom` pair, used twice each.\nOther similar-looking blocks are only short routine continuity or measurability boilerplate, and I did not report them. I could not compile any proposed replacement, so lemma statements are sketches, not tested code. I did not inspect the source of `curvePotential_eq_integral_t` or `intervalIntegrable_curveKernel_mul` beyond how the target file uses them.",
+  "findings": [
+    {
+      "declaration": "fixedWall_curvePotential_c21_up_to_zero (hμ_eq) and tendsto_movingCurve_potentialXX_lt (hμ₁_eq, hμ₂_eq)",
+      "start_line": 744,
+      "end_line": 764,
+      "excerpt": "have hzero : ∫ u in (0 : ℝ)..a₁, causalHeatKernel (x - 0) (t - u) * μ u = 0 := by",
+      "problem": "The same argument is written out three times. A potential with an indicator-truncated density `Set.indicator (Icc a₁ b₁) f` is rewritten as `∫ a₁..t` of the kernel times `f`. Each copy splits `∫ 0..t` at `a₁` with `integral_add_adjacent_intervals`. It then shows `∫ 0..a₁ = 0` through `integral_of_le`, `Ioo_ae_eq_Ioc` and `setIntegral_eq_zero_of_forall_eq_zero`, because the indicator vanishes below `a₁`. Finally it uses `integral_congr` on `uIcc a₁ t` with `indicator_of_mem`. The copies differ only in the kernel: `causalHeatKernel` (line 744) and `causalHeatKernelX` (line 1080) are used with `μ₁` and `μ₂` (the latter in 1058-1079). The 20-line block is duplicated nearly verbatim, so any fix must be made in all three places.",
+      "proposed_change": "Add a private lemma that is independent of the kernel. Statement: for `K f : ℝ → ℝ` and `0 ≤ a₁ ≤ t ≤ b₁`, if `IntervalIntegrable (fun u ↦ K u * Set.indicator (Set.Icc a₁ b₁) f u) volume 0 a₁` and the same function is interval integrable on `a₁..t`, then `∫ u in (0:ℝ)..t, K u * Set.indicator (Set.Icc a₁ b₁) f u = ∫ u in a₁..t, K u * f u`. Proof sketch: split at `a₁`. The first piece is zero since the integrand vanishes on `Ioo 0 a₁`. The second piece is congruent on `[a₁, t] ⊆ [a₁, b₁]`. Each use then becomes `rw [curvePotential_eq_integral_t …]` (or `curvePotentialX_eq_integral_t`) followed by `exact helper (K := fun u ↦ causalHeatKernel (x - γ u) (t - u))` applied to `hi1` and `hi2`. The `hi1` and `hi2` come from `intervalIntegrable_curveKernel_mul` / `intervalIntegrable_curveKernelX_mul`, exactly as now. `Pi.mul_apply` or `sub_zero` simp cleanup is only needed where `f = s' * v` or `γ = fun _ ↦ 0`.",
+      "benefit": "This removes about 40 duplicated lines of integral-splitting reasoning and leaves three short call sites. The mathematical content (a truncated density contributes only on `[a₁, t]`) gets a single statement and a single proof.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/StefanProblem/SmoothFluxRegularity.lean",
+          "declaration": "tendsto_movingCurve_potentialXX_lt (hμ₁_eq)",
+          "excerpt": "have hzero : ∫ τ in (0 : ℝ)..a₁, causalHeatKernel (p.1 - s τ) (p.2 - τ) * μ₁ τ = 0 := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/StefanProblem/SmoothFluxRegularity.lean",
+          "declaration": "tendsto_movingCurve_potentialXX_lt (hμ₂_eq)",
+          "excerpt": "have hzero : ∫ τ in (0 : ℝ)..a₁, causalHeatKernelX (p.1 - s τ) (p.2 - τ) * μ₂ τ = 0 := by"
+        }
+      ]
+    },
+    {
+      "declaration": "continuousOn_integral_causalHeatKernelXX_head, hasDerivAt_integral_causalHeatKernel_head, movingCurve_potentialXX_ibp (hint_0a₁)",
+      "start_line": 128,
+      "end_line": 139,
+      "excerpt": "have hden : 2 * Real.sqrt Real.pi * δ * Real.sqrt δ ≤\n        2 * Real.sqrt Real.pi * (p.2 - τ) * Real.sqrt (p.2 - τ) := by",
+      "problem": "Three proofs repeat the same uniform bound. For `δ ≤ σ` with `σ = p.2 - τ`, `τ - u` or `t - τ`, they build `hden` (monotonicity of `2√π·σ·√σ`) from `Real.sqrt_le_sqrt`, `mul_le_mul_of_nonneg_left` and `mul_le_mul`. They then apply `div_le_div_of_nonneg_left` and `abs_causalHeatKernelXX_le` to get `|causalHeatKernelXX x σ| ≤ 1/(2√π δ√δ)`. They finish with `mul_le_mul` against the density bound. The `hden` block is identical in lines 129-134, 209-214 and 877-882, and only the names of the variables change. The bound on `causalHeatKernelXX` is a property of the kernel alone, but it is re-derived inside integrand-domination proofs.",
+      "proposed_change": "Add a private lemma `abs_causalHeatKernelXX_le_of_le {x δ σ : ℝ} (hδ : 0 < δ) (hσ : δ ≤ σ) : |causalHeatKernelXX x σ| ≤ 1 / (2 * Real.sqrt Real.pi * δ * Real.sqrt δ)`. Proof: `0 < σ`, so use `abs_causalHeatKernelXX_le`, then `div_le_div_of_nonneg_left zero_le_one` with the `hden` argument. (It would fit best next to `abs_causalHeatKernelXX_le` in HeatKernelBounds.) Each use site then becomes `mul_le_mul (abs_causalHeatKernelXX_le_of_le hδ hδ_le) (hbdd …) (abs_nonneg _) (by positivity)`. In `hint_0a₁`, take `δ := t - a₁` and `σ := t - τ`. This also shortens the `hk`/`hden` statements that currently carry long `Real.sqrt` expressions.",
+      "benefit": "This removes three copies of a roughly 10-line monotonicity computation from proofs whose real content is continuity and dominated convergence. It also gives future dominated-convergence arguments with `causalHeatKernelXX` a ready-made bound.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/StefanProblem/SmoothFluxRegularity.lean",
+          "declaration": "hasDerivAt_integral_causalHeatKernel_head",
+          "excerpt": "have hden : 2 * Real.sqrt Real.pi * δ * Real.sqrt δ ≤\n        2 * Real.sqrt Real.pi * (τ - u) * Real.sqrt (τ - u) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/StefanProblem/SmoothFluxRegularity.lean",
+          "declaration": "movingCurve_potentialXX_ibp",
+          "excerpt": "have hden : 2 * Real.sqrt Real.pi * (t - a₁) * Real.sqrt (t - a₁) ≤\n        2 * Real.sqrt Real.pi * (t - τ) * Real.sqrt (t - τ) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/OnePhaseStefan/HeatKernelBounds.lean",
+          "declaration": "abs_causalHeatKernelXX_le",
+          "excerpt": "|causalHeatKernelXX x σ| ≤ 1 / (2 * Real.sqrt Real.pi * σ * Real.sqrt σ)"
+        }
+      ]
+    },
+    {
+      "declaration": "hasDerivAt_fixedWall_tail (hint_ker_cont and hsecond)",
+      "start_line": 291,
+      "end_line": 319,
+      "excerpt": "have hk_le : causalHeatKernel x σ ≤ (2 * Real.sqrt Real.pi)⁻¹ * (Real.sqrt σ)⁻¹ := by",
+      "problem": "Inside one proof, two sub-arguments (`hint_ker_cont`, lines 291-319, and `hsecond`, lines 460-491) both dominate the kernel by the integrable function `C * (√σ)⁻¹`. Each proves the pointwise bound `causalHeatKernel x σ ≤ (2√π)⁻¹ * (√σ)⁻¹`. This takes the same `Real.sqrt_mul`, `√4 = 2` and `mul_inv` rewriting after `causalHeatKernel_le`. Each also proves interval integrability of `σ ↦ C * (√σ)⁻¹` on `[0, c]`. That uses `intervalIntegrable_inv_sqrt_sub`, `const_mul`, `comp_sub_left` and a `simpa` with `sub_self`/`sub_sub_cancel` (lines 291-296 and 460-465 are the same). Only the constant (`Mg` vs `ε'`) and the endpoint (`c` vs `t - a₁`) differ.",
+      "proposed_change": "Add two private lemmas. (1) `causalHeatKernel_le_inv_sqrt {x σ} (hσ : 0 < σ) : causalHeatKernel x σ ≤ (2 * Real.sqrt Real.pi)⁻¹ * (Real.sqrt σ)⁻¹`, proved by `(causalHeatKernel_le x hσ).trans_eq` followed by the existing rewrite. (2) `intervalIntegrable_const_mul_inv_sqrt {c : ℝ} (hc : 0 ≤ c) (C : ℝ) : IntervalIntegrable (fun σ ↦ C * (Real.sqrt σ)⁻¹) volume 0 c`, proved by the existing `comp_sub_left` argument. Both occurrences of `hk_le` and both of `hdom` are then replaced by one-line applications.",
+      "benefit": "This removes about 15 repeated lines of square-root algebra and interval-integral reflection, leaving only the genuinely different domination estimates in `hint_ker_cont` and `hsecond`. The first lemma is a reusable explicit form of the existing `causalHeatKernel_le`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/StefanProblem/SmoothFluxRegularity.lean",
+          "declaration": "hasDerivAt_fixedWall_tail (hsecond)",
+          "excerpt": "have hk_le : causalHeatKernel x σ ≤ (2 * Real.sqrt Real.pi)⁻¹ * (Real.sqrt σ)⁻¹ := by\n        refine (causalHeatKernel_le x hσ_pos).trans_eq ?_"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/StefanProblem/SmoothFluxRegularity.lean",
+          "declaration": "hasDerivAt_fixedWall_tail (hsecond hdom)",
+          "excerpt": "have hcomp := IntervalIntegrable.comp_sub_left h0 (t - a₁)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 12874,
+    "cache_read_input_tokens": 307189,
+    "output_tokens": 7608,
+    "output_tokens_details": {
+      "thinking_tokens": 1481
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 12874
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.13900389999999999,
+  "duration_ms": 47770,
+  "turns": 11,
+  "attempts": 3,
+  "judged": "2026-12-07T17:28:01",
+  "unit": "file",
+  "source_sha256": "da456548b170e2afacae824c3e598dd3f26c83777fb313afcb24b2d179ff00ca",
+  "rubric": "repeated-proof-machinery"
+}

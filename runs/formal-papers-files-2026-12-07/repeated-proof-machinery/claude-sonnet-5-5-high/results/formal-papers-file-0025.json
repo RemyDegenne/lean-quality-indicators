@@ -1,0 +1,84 @@
+{
+  "id": "formal-papers-file-0025",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with line-level reading of lines 540–771. Checked the definition of inducedBitErrorProb in BitWiseAIR.lean. Candidates I considered: (1) the near-identical fst/snd bit-error proofs, (2) the mirrored hsum_left/hsum_right blocks, (3) the two mirrored branches in sq_sub_pamCoord_lt_of_mem_pamOpenCell, and (4) the repeated hcard_* and sqrt-splitting snippets. I reported (1) and (2). I left (3) and (4) out because the repeated reasoning is short or only symmetric nlinarith steps. I did not compile any of the proposed lemmas, so exact simp/rw steps in the rewrites may need adjusting. The sketches follow the existing proof steps.",
+  "findings": [
+    {
+      "declaration": "inducedBitErrorProb_squareQAM_fst / inducedBitErrorProb_squareQAM_snd",
+      "start_line": 665,
+      "end_line": 733,
+      "excerpt": "simp_rw [Finset.sum_filter, Fintype.sum_prod_type]",
+      "problem": "The two theorems have almost the same ~33-line proof. Both set up hcard_qam, hcard_pam and h2k_ne, then unfold inducedBitErrorProb_def. Both apply Finset.sum_filter and Fintype.sum_prod_type, then prove an `hinner` identity. Both prove that identity with by_cases on the same bit-disagreement predicate, collapse the other coordinate using the PAM row-sum identity `sum_pamDecisionProb`, and finish with simp_rw/field_simp. Only the bit-evaluation lemma (`_apply_fst` vs `_apply_snd`), the summation order (`mul_sum` vs `sum_mul`, plus a `sum_comm`) and the final `Finset.sum_comm` differ. The actual mathematics is one fact: summing a product kernel over the unobserved coordinate gives 1, so the bit error of one coordinate reduces to the 1D PAM bit error. That fact is proved twice with only trivial differences.",
+      "proposed_change": "Add one private lemma that isolates the product-kernel marginalisation, for any bit-extractor b : Fin (2^k) → Bool and 1D row-stochastic kernel:\n`private lemma sum_sum_ite_prod_fst (hk) (hσ) (b : Fin (2^k) → Bool) (x₁ x₂ : Fin (2^k)) : ∑ xHat₁, ∑ xHat₂, (if b xHat₁ ≠ b x₁ then pamDecisionProb k σ x₁ xHat₁ * pamDecisionProb k σ x₂ xHat₂ else 0) = ∑ xHat₁, if b xHat₁ ≠ b x₁ then pamDecisionProb k σ x₁ xHat₁ else 0`.\nProof: `Finset.sum_congr`, `by_cases` on the predicate, then `← Finset.mul_sum, sum_pamDecisionProb, mul_one`. Better still, state a single lemma `inducedBitErrorProb_squareQAM_of_bit` that performs the card rewriting, `sum_filter`, `sum_prod_type` and final `field_simp` once. Its hypothesis would be `hinner` for a bit-extractor b with the QAM-bit/PAM-bit relation. Then `_fst` becomes: rewrite with squareQAMGrayLabel_apply_fst, apply the lemma, and use the marginal lemma. `_snd` becomes: the same, preceded by the swap `Finset.sum_comm` and `mul_comm` to reduce to the fst marginal.",
+      "benefit": "The cardinality/filter/field_simp scaffolding and the marginalisation argument live in one place. A change to inducedBitErrorProb's definition or to the PAM kernel API then needs one edit rather than two. A reader sees that the in-phase and quadrature cases differ only by coordinate symmetry.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2017/arxiv/1705.07011/Papers/arxiv_1705_07011/PAMProductChannel.lean",
+          "declaration": "inducedBitErrorProb_squareQAM_snd",
+          "excerpt": "simp_rw [ite_eq_left hne, ← Finset.sum_mul, sum_pamDecisionProb, one_mul]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2017/arxiv/1705.07011/Papers/arxiv_1705_07011/BitWiseAIR.lean",
+          "declaration": "inducedBitErrorProb",
+          "excerpt": "∑ x : X, ∑ xHat ∈ Finset.univ.filter (fun xHat : X ↦ label xHat i ≠ label x i),"
+        }
+      ]
+    },
+    {
+      "declaration": "symbolErrorProb_pamDecisionDMC (hsum_left / hsum_right)",
+      "start_line": 589,
+      "end_line": 620,
+      "excerpt": "rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ xL)]",
+      "problem": "`hsum_left` and `hsum_right` are the same ~15-line argument applied to different distinguished points. Each peels off the special element with `Finset.add_sum_erase`, shows the special term is 0, uses `Finset.sum_congr` with `ite_eq_right` to replace the rest by a constant sum, and counts `2^k - 1` elements with `card_erase_of_mem`, `Nat.cast_sub` and a cast chain. The cast chain `Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_sub (Nat.one_le_two_pow), Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one` is repeated verbatim. The only difference is that the special element is `⟨0,_⟩` in one and `⟨2^k-1,_⟩` in the other.",
+      "proposed_change": "Prove one lemma about an arbitrary distinguished index: `private lemma sum_ite_ne_const (k : ℕ) (c : ℝ) (x₀ : Fin (2^k)) : ∑ x : Fin (2^k), (if x = x₀ then (0:ℝ) else c) = ((2:ℝ)^k - 1) * c`. Proof sketch: rewrite the summand as `c - if x = x₀ then c else 0`, then use `Finset.sum_sub_distrib`, `Finset.sum_const`, `Finset.sum_ite_eq'` and the card cast. `hsum_left` then follows by `simp_rw` with `Fin.ext_iff` to turn `x.1 = 0` into `x = ⟨0,_⟩`. `hsum_right` does the same, with `x.1 + 1 = 2^k ↔ x = ⟨2^k-1,_⟩` proved by `omega`. Both remain one-line uses of the lemma under the same hypotheses (`k : ℕ`, `u := pamHalfDist k / σ`).",
+      "benefit": "This removes about 25 lines of duplicated Finset/cast bookkeeping and makes explicit that both boundary symbols contribute the same count 2^k − 1. It also gives a reusable counting lemma for the other PAM boundary sums.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2017/arxiv/1705.07011/Papers/arxiv_1705_07011/PAMProductChannel.lean",
+          "declaration": "symbolErrorProb_pamDecisionDMC (hsum_left)",
+          "excerpt": "rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ x₀)]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2017/arxiv/1705.07011/Papers/arxiv_1705_07011/PAMProductChannel.lean",
+          "declaration": "symbolErrorProb_pamDecisionDMC (hsum_right)",
+          "excerpt": "Nat.cast_sub (Nat.one_le_two_pow), Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 36894,
+    "cache_read_input_tokens": 71075,
+    "output_tokens": 5421,
+    "output_tokens_details": {
+      "thinking_tokens": 1912
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 36894
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1535645,
+  "duration_ms": 35615,
+  "turns": 5,
+  "attempts": 1,
+  "judged": "2026-12-07T17:33:55",
+  "unit": "file",
+  "source_sha256": "7240e508207fd8f1dda631e5f224532554622b82f0ae7164606c5842fd6995dd",
+  "rubric": "repeated-proof-machinery"
+}

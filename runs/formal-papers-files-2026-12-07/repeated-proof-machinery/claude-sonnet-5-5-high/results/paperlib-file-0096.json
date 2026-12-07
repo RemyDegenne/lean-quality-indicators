@@ -1,0 +1,111 @@
+{
+  "id": "paperlib-file-0096",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file and checked duplicated blocks by line number. I did not check the proposed lemmas in Lean, so the statements and proof sketches below are untested. I judged the other repetitions too small to report, or they sit inside one case split: the hr0..hr3 and hj0..hj2 case analyses, and the hw0_ne / hw1_ne branches.",
+  "findings": [
+    {
+      "declaration": "PDE.threeStageObjective_le_of_seq (hsum_real / hsum_vec)",
+      "start_line": 92,
+      "end_line": 109,
+      "excerpt": "let e : Fin (N + 2) ≃ Fin (n + 1) := finCongr (by omega)\n    rw [← e.sum_comp, Fin.sum_univ_succ, Fin.sum_univ_castSucc]",
+      "problem": "`hsum_real` (for ℝ-valued g) and `hsum_vec` (for E-valued g) are proved by the same 8-line tactic script, character for character. Both split a sum over Fin (n+1) into first term, middle block `idx k`, and last term. That splitting is the only non-routine reindexing step in the lemma. It is copied only because the codomain differs. Neither statement uses anything beyond `AddCommMonoid`.",
+      "proposed_change": "Prove one private lemma, `sum_fin_succ_split {M} [AddCommMonoid M] {n N} (hN : n = N + 1) (g : Fin (n+1) → M) : ∑ j, g j = g 0 + ∑ k : Fin N, g ⟨k.val+1, _⟩ + g (Fin.last n)`. The proof is the existing script: transport along `finCongr`, then `Fin.sum_univ_succ`, `Fin.sum_univ_castSucc`, `add_assoc`. Then set `hsum_real := fun g ↦ sum_fin_succ_split hN_eq g` and `hsum_vec := fun g ↦ sum_fin_succ_split hN_eq g`. Alternatively, drop both local haves and call the lemma directly at `rw [hsum_real]` (line ~137) and `rw [... hsum_vec ...]` (line ~160). `idx` and `hN_eq` already exist in scope, so no hypotheses change.",
+      "benefit": "The index-splitting argument is stated and maintained once, not twice. The main proof becomes shorter. A reader no longer has to check that two long scripts are identical.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/KineticVariational/ThreeStageReduction.lean",
+          "declaration": "hsum_vec",
+          "excerpt": "have hsum_vec : ∀ g : Fin (n + 1) → E,\n      ∑ j, g j = g 0 + (∑ k : Fin N, g (idx k)) + g (Fin.last n) := by"
+        }
+      ]
+    },
+    {
+      "declaration": "PDE.sInf_threeStage_eq_sInf_unitSimplex3 (hGK_sub) and PDE.exists_twoStage_min_zero_vel (hsum_all)",
+      "start_line": 525,
+      "end_line": 536,
+      "excerpt": "rcases ha_simp with ⟨⟨⟨ha0, _⟩, ⟨ha1, _⟩, ⟨ha2, _⟩⟩, hsum_a⟩\n    dsimp only at ha0 ha1 ha2 hsum_a",
+      "problem": "Two proofs repeat the same argument. A point (a0,a1,a2) of `unitSimplex3` is unfolded and destructured. Then T*a0, T*a1, T*a2 are shown nonnegative with sum ≤ T, using `mul_le_mul_of_nonneg_left` and `T * (a0+a1+a2)`. Lines 525-536 and 684-698 carry the same destructuring and the same 3-step calc. The converse direction, `hqK` (lines ~565-575), does the same bookkeeping with division by T.",
+      "proposed_change": "Add `lemma unitSimplex3_scale {T a0 a1 a2 : ℝ} (hT : 0 < T) (h : (a0,a1,a2) ∈ unitSimplex3) : 0 ≤ T*a0 ∧ 0 ≤ T*a1 ∧ 0 ≤ T*a2 ∧ T*a0 + T*a1 + T*a2 ≤ T`. The proof destructures the membership once and uses `mul_nonneg` plus the calc. In `hGK_sub`, replace the block with `obtain ⟨h0,h1,h2,hs⟩ := unitSimplex3_scale hT hmem.1; exact ⟨_,_,_,w0,w1,h0,h1,h2,hs,rfl⟩`. In `exists_twoStage_min_zero_vel`, replace lines 684-698 with `obtain ⟨hs0,hs1,hs2,hsum_all⟩ := unitSimplex3_scale hT hq_mem.1`. Optionally add a converse `s_i/T`-version lemma for `hqK`, so that membership of `unitSimplex3` is handled by one API pair.",
+      "benefit": "Simplex membership is handled in one place. Each of the two theorems loses about 12 lines of bookkeeping. The `unitSimplex3` unfolding is no longer scattered.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/KineticVariational/ThreeStageReduction.lean",
+          "declaration": "PDE.exists_twoStage_min_zero_vel",
+          "excerpt": "have hsum_all : s0 + s1 + s2 ≤ T := by\n    calc\n      s0 + s1 + s2 = T * (a0 + a1 + a2) := by ring"
+        }
+      ]
+    },
+    {
+      "declaration": "PDE.seqHopfLax_eq_min_free_and_threeStage / PDE.sInf_threeStage_eq_sInf_unitSimplex3 / PDE.norm_vel_le_of_threeStageObjective_le (coercive lower bound)",
+      "start_line": 424,
+      "end_line": 429,
+      "excerpt": "have hS3_bdd : BddBelow S3 := by\n    refine ⟨-M + ‖v‖ ^ 2 / 2, ?_⟩\n    rintro _ ⟨s0, s1, s2, w0, w1, _, _, _, _, rfl⟩",
+      "problem": "The pointwise lower bound `threeStageObjective φ_in x v s0 s1 s2 w0 w1 ≥ -M + ‖v‖^2/2` is re-derived from `abs_le.mp (hφ ...)).1`, `rw [threeStageObjective]`, `linarith [sq_nonneg ‖w0‖, sq_nonneg ‖w1‖]`. This happens in two `hS3_bdd` blocks (lines 424-429 and 519-524, with M and M' respectively). The same first step, the `.1` of the φ bound at the shifted point, opens `norm_vel_le_of_threeStageObjective_le`. The same proof for `BddBelow S3` is therefore written twice, and the underlying bound is never named.",
+      "proposed_change": "Add a public lemma next to `threeStageObjective_apply`: `threeStageObjective_ge (hφ : ∀ z w, |φ_in z w - ‖w‖^2/2| ≤ M) (x v s0 s1 s2 w0 w1) : -M + ‖v‖^2/2 ≤ threeStageObjective φ_in x v s0 s1 s2 w0 w1`. Its proof is `abs_le`, unfold, `linarith [sq_nonneg ‖w0‖, sq_nonneg ‖w1‖]`. This lemma holds for arbitrary signs of s0, s1, s2, as in the existing proofs. Both `hS3_bdd` blocks become `⟨-M + ‖v‖^2/2, by rintro _ ⟨s0,s1,s2,w0,w1,-,-,-,-,rfl⟩; exact threeStageObjective_ge hφ ..⟩`. The coercivity proof can reuse the lemma, since its hypothesis `threeStageObjective ≤ M + ‖v‖^2/2 + 1` is combined with this lower bound. Optionally, extract the whole `BddBelow {c | ∃ ..., c = threeStageObjective ...}` statement as one lemma.",
+      "benefit": "The coercivity estimate is stated once and named. The two bounded-below proofs shrink to one line each. A change to the objective, or to the growth hypothesis, then needs a single edit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/KineticVariational/ThreeStageReduction.lean",
+          "declaration": "PDE.sInf_threeStage_eq_sInf_unitSimplex3",
+          "excerpt": "have h0 := (abs_le.mp (hφ' (x - (s0 • w0 + s1 • w1 + s2 • v)) w0)).1\n    rw [threeStageObjective]\n    linarith [sq_nonneg ‖w0‖, sq_nonneg ‖w1‖]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/KineticVariational/ThreeStageReduction.lean",
+          "declaration": "PDE.norm_vel_le_of_threeStageObjective_le",
+          "excerpt": "have h0 := (abs_le.mp (hφ (x - (s0 • w0 + s1 • w1 + s2 • v)) w0)).1"
+        }
+      ]
+    },
+    {
+      "declaration": "PDE.exists_twoStage_min_zero_vel (five specialisations of seqHopfLax_le_threeStageObjective)",
+      "start_line": 727,
+      "end_line": 797,
+      "excerpt": "rw [threeStageObjective] at h3\n      simp only [smul_zero, add_zero, norm_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true,\n        zero_pow, zero_div] at h3",
+      "problem": "Within one proof, `seqHopfLax_le_threeStageObjective` is specialised with a vanishing last stage, `s2 = 0` and `v = 0`. Each time, the result is normalised by the same `rw [threeStageObjective] at h3; simp only [smul_zero, add_zero, norm_zero, ..., zero_pow, zero_div] at h3`. This happens at lines ~727 (`hle_up`), ~744 (the T' monotonicity bound), ~758, ~781 and ~792 (the `hw0_ne` and `hw1_ne` cases). The reduction from the three-stage to the two-stage bound is therefore redone five times. Each copy has its own `simp only` list and its own `s0 + s1 + 0 ≤ T` side goal.",
+      "proposed_change": "Add a private lemma `seqHopfLax_le_twoStage (hcont) (hφ) (hT : 0 < T) (hs0 : 0 ≤ s0) (hs1 : 0 ≤ s1) (hsum : s0 + s1 ≤ T) (x w0 w1) : seqHopfLax φ_in T x 0 ≤ φ_in (x - (s0 • w0 + s1 • w1)) w0 + ‖w1‖^2/2 + s0 + s1`. Prove it with `seqHopfLax_le_threeStageObjective ... (s2 := 0) (v := 0)` and the simp normalisation done once. Then `hle_up` and the T' branch become direct applications. The `hw1_ne` branch applies it with w1 = 0. The `hw0_ne` branch applies it with s0=s1=0 and w0=w1=0, giving `seqHopfLax ≤ φ_in x 0 + 0`. The `hle_w1` branch passes `x₀ 0 w0 0` with v = w1 ≠ 0, so it keeps the general three-stage form or gets a separate variant.",
+      "benefit": "The two-stage upper bound is stated once. Four of the five call sites lose the repeated `simp only` clean-up and the `(by linarith : s0 + s1 + 0 ≤ T)` side goals. The terminal-velocity-0 proof then reads as a sequence of mathematical steps.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/KineticVariational/ThreeStageReduction.lean",
+          "declaration": "PDE.exists_twoStage_min_zero_vel",
+          "excerpt": "have h3 := seqHopfLax_le_threeStageObjective hcont hφ hT' hs0 hs1 le_rfl\n      (by linarith : s0 + s1 + 0 ≤ T') x₀ 0 w0 w1"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 30735,
+    "cache_read_input_tokens": 64876,
+    "output_tokens": 6875,
+    "output_tokens_details": {
+      "thinking_tokens": 1498
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 30735
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.15208709999999998,
+  "duration_ms": 43619,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T18:00:27",
+  "unit": "file",
+  "source_sha256": "fb83d6bbea8b1e86cc09619b45a043028b4a5a6742eefe9d1196e5efaeb2fbe7",
+  "rubric": "repeated-proof-machinery"
+}

@@ -1,0 +1,89 @@
+{
+  "id": "formal-papers-file-0069",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the sections of GaloisDensity.lean that give the signatures of rootFixProportion_eq_inv_natDegree and irreducible_map_rat_of_irreducible. I also grepped the paper directory for other uses of those lemmas. I looked for repeated nontrivial reasoning in four places: the two non-vacuity theorems, the two irreducibility lemmas, theorem_2_1 against pi2Prime_lower_bound, and the explicit-bound theorem. The log-positivity and tendsto fragments recur between theorem_2_1 and phiPoly_lower_bound_degree_explicit, but each is only a few lines, so I did not report them. I could not run Lean, so the proposed lemmas are sketches and have not been compiled. The degree-2 helper needs the local instance Gal.splits_ℚ_ℂ, which is already in scope in the NonVacuity section.",
+  "findings": [
+    {
+      "declaration": "theorem_2_1_nonvacuous_quadratic / theorem_2_1_nonvacuous_nontrivial_fixedDivisor",
+      "start_line": 491,
+      "end_line": 515,
+      "excerpt": "have hqd : rootFixProportion P r * (P.natDegree : ℝ) = 1 := by\n    rw [rootFixProportion_eq_inv_natDegree hP hdeg_pos r, hdeg]\n    norm_num",
+      "problem": "Both non-vacuity theorems repeat the same long block. It proves natDegree = 2, shows the ℚ-image is irreducible and separable, and counts the rootSet over ℂ as 2. It then picks a root r and shows q·d = 1 by rootFixProportion_eq_inv_natDegree. Finally it calls theorem_2_1 and rewrites with hqd. Only the proof of the coprimality hypothesis differs, so the arithmetic specialisation of theorem_2_1 to degree 2 is proved twice, in lines 493–513 and again in 531–546. Any change to theorem_2_1's statement or to the instances must be fixed in both places.",
+      "proposed_change": "Add one private lemma in the NonVacuity section: `private lemma theorem_2_1_of_natDegree_two {P : ℤ[X]} (hP : Irreducible P) (hdeg : P.natDegree = 2) : ∃ c : ℝ, 0 < c ∧ ∀ ε : ℝ, 0 < ε → ∃ N : ℕ, ∀ n : ℕ, 2 ≤ n → Nat.Coprime n (fixedDivisor P) → N < n → c * (n : ℝ) * (Real.log (Real.log (n : ℝ))) ^ (-(1 : ℝ) - ε) ≤ (phiPoly P n : ℝ)`. Its proof is the current lines 494–513 with `hcop` left as a hypothesis, and the final step is `simpa only [hqd] using hN n hn2 hcop hnN`. The first witness then shrinks to `obtain ⟨c, hc, h⟩ := theorem_2_1_of_natDegree_two irreducible_X_sq_add_one_int (by compute_degree!)`, followed by `hdelta` and `Nat.coprime_one_right`. The second witness does the same with `irreducible_X_sq_add_X_add_two_int`, followed by the odd-number argument for coprimality. A `Fintype`-free way to get r is to use `Fintype.card_pos_iff` as now, inside the helper.",
+      "benefit": "The Galois and root-counting setup, which is the only nontrivial part, is stated and maintained once. Each witness theorem then reduces to what is specific to it: irreducibility, the fixed divisor, and coprimality. The duplicated 15-line preambles go away.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2211.10644/Papers/arxiv_2211_10644/MainResult.lean",
+          "declaration": "theorem_2_1_nonvacuous_nontrivial_fixedDivisor",
+          "excerpt": "have hqd : rootFixProportion P r * (P.natDegree : ℝ) = 1 := by\n    rw [rootFixProportion_eq_inv_natDegree hP hdeg_pos r, hdeg]\n    norm_num"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2211.10644/Papers/arxiv_2211_10644/MainResult.lean",
+          "declaration": "theorem_2_1_nonvacuous_nontrivial_fixedDivisor",
+          "excerpt": "obtain ⟨r⟩ := Fintype.card_pos_iff.mp (by omega :\n    0 < Fintype.card ((P.map (Int.castRingHom ℚ)).rootSet ℂ))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2211.10644/Papers/arxiv_2211_10644/GaloisDensity.lean",
+          "declaration": "rootFixProportion_eq_inv_natDegree",
+          "excerpt": "rootFixProportion P r = 1 / (P.natDegree : ℝ)"
+        }
+      ]
+    },
+    {
+      "declaration": "irreducible_X_sq_add_one_int / irreducible_X_sq_add_X_add_two_int",
+      "start_line": 453,
+      "end_line": 481,
+      "excerpt": "rw [Polynomial.IsPrimitive.Int.irreducible_iff_irreducible_map_cast hprim]\n  have hmap : (X ^ 2 + 1 : ℤ[X]).map (Int.castRingHom ℚ) = X ^ 2 + 1 := by simp\n  rw [hmap]\n  refine Polynomial.irreducible_of_degree_le_three_of_not_isRoot ?_ fun q hq ↦ ?_",
+      "problem": "The two irreducibility lemmas have the same proof skeleton. Each shows the polynomial is monic by degree computation and is therefore primitive, then passes to ℚ[X] by Gauss's lemma. Each rewrites the map to the same polynomial, applies irreducible_of_degree_le_three_of_not_isRoot with a degree-2 side goal closed by `decide`, and ends with a rational-root contradiction. Only the polynomial and the `nlinarith` witness differ. The monic, primitive and degree-bound reasoning is therefore written out twice.",
+      "proposed_change": "Add a private lemma: `private lemma irreducible_of_monic_natDegree_two_no_rat_root {P : ℤ[X]} (hmon : P.Monic) (hdeg : P.natDegree = 2) (hroot : ∀ q : ℚ, (P.map (Int.castRingHom ℚ)).eval q ≠ 0) : Irreducible P`. Proof sketch: rewrite with `Polynomial.IsPrimitive.Int.irreducible_iff_irreducible_map_cast hmon.isPrimitive`. Then use `natDegree_map_eq_of_injective Int.cast_injective` (as already done at line 499) to get natDegree = 2 on ℚ. Finally apply `Polynomial.irreducible_of_degree_le_three_of_not_isRoot` with `decide` and `hroot`. Each use becomes `irreducible_of_monic_natDegree_two_no_rat_root (by monicity via compute_degree!) (by compute_degree!) fun q hq ↦ by simp at hq; nlinarith [...]`, keeping the existing `nlinarith` hints `sq_nonneg q` and `sq_nonneg (2 * q + 1)`. Only the simp lemma list for eval after map needs adapting to each polynomial.",
+      "benefit": "The Gauss-lemma and degree bookkeeping is stated once. Further quadratic witnesses become one-liners, and each existing lemma shrinks to its rational-root computation.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2211.10644/Papers/arxiv_2211_10644/MainResult.lean",
+          "declaration": "irreducible_X_sq_add_X_add_two_int",
+          "excerpt": "rw [Polynomial.IsPrimitive.Int.irreducible_iff_irreducible_map_cast hprim]\n  have hmap : (X ^ 2 + X + 2 : ℤ[X]).map (Int.castRingHom ℚ) = X ^ 2 + X + 2 := by simp\n  rw [hmap]\n  refine Polynomial.irreducible_of_degree_le_three_of_not_isRoot ?_ fun q hq ↦ ?_"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2211.10644/Papers/arxiv_2211_10644/MainResult.lean",
+          "declaration": "irreducible_X_sq_add_X_add_two_int",
+          "excerpt": "have hmon : (X ^ 2 + X + 2 : ℤ[X]).Monic := by\n    have hd : (X ^ 2 + X + 2 : ℤ[X]).natDegree = 2 := by compute_degree!"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 28443,
+    "cache_read_input_tokens": 82711,
+    "output_tokens": 5600,
+    "output_tokens_details": {
+      "thinking_tokens": 1387
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 28443
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.13539459999999998,
+  "duration_ms": 40358,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:49:12",
+  "unit": "file",
+  "source_sha256": "3c722ee69aa4b58c48e57371d76d75871a9a2c1cc60c76557b227757e8258e53",
+  "rubric": "repeated-proof-machinery"
+}

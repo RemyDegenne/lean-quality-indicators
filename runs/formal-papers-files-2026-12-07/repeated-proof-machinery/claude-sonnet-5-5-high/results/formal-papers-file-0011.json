@@ -1,0 +1,68 @@
+{
+  "id": "formal-papers-file-0011",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the PaperLib ZMod cyclic-metric API (CyclicMetric.lean) plus the Defs file's use of cyclicDist. I looked for repeated non-trivial reasoning. The Red/Blue adjacency lemma pairs and the image-membership unpacking in `hbuild` are duplicated, but they are short and mostly routine, so I did not report them. The one substantial repetition is the \"(a - b).val = 43 - (b.val - a.val)\" computation. It is proved twice in `cyclicDist_eq_min_dist_nat`, once in each branch, and a third time in the wraparound branch of `exists_pair_cyclicDist_le_8`. `hstep` in that same lemma also redoes the `cyclicDist_eq_min_val` unfolding. I did not run Lean, so the proposed rewrites are untested sketches.",
+  "findings": [
+    {
+      "declaration": "exists_pair_cyclicDist_le_8 (wraparound branch and hstep), duplicating cyclicDist_eq_min_dist_nat",
+      "start_line": 414,
+      "end_line": 438,
+      "excerpt": "have h04_val : (x0 - x4).val = 43 - (x4.val - x0.val) := by\n      rw [← neg_sub, ZMod.neg_val]\n      simp only [h40_ne, ↓reduceIte, h40_val]",
+      "problem": "The `ZMod.neg_val` case analysis that turns `(a - b).val` into `43 - (b.val - a.val)` for `a.val < b.val` is written out three times. `cyclicDist_eq_min_dist_nat` does it in both of its branches (lines 54-57 and 62-65). The wraparound branch of `exists_pair_cyclicDist_le_8` does it again (lines 427-438), including the `x4 - x0 ≠ 0` side goal. `hstep` (lines 414-419) separately re-unfolds `cyclicDist_eq_min_val`. All of this is the fact `cyclicDist a b = min (b.val - a.val) (43 - (b.val - a.val))` when `a.val ≤ b.val`. It is proved inline each time rather than once.",
+      "proposed_change": "Add one private lemma in section 1, before `cyclicDist_eq_min_dist_nat`:\n\n`private lemma cyclicDist_eq_min_sub_of_val_le {a b : ZMod 43} (h : a.val ≤ b.val) : ZMod.cyclicDist a b = min (b.val - a.val) (43 - (b.val - a.val))`\n\nProof sketch: rewrite with `ZMod.cyclicDist_eq_min_val`. If `a = b`, `simp`. Otherwise use `ZMod.val_sub h` for `(b - a).val`, and `← neg_sub, ZMod.neg_val` together with `b - a ≠ 0` for `(a - b).val = 43 - (b.val - a.val)`. Finish with `min_comm`. This is the existing `hle` branch proof, packaged once.\n\nUse 1: in `cyclicDist_eq_min_dist_nat`, the `hle` case becomes `rw [cyclicDist_eq_min_sub_of_val_le hle, Nat.dist_eq_sub_of_le hle]`. The other case becomes `rw [ZMod.cyclicDist_comm, cyclicDist_eq_min_sub_of_val_le hle, Nat.dist_comm, Nat.dist_eq_sub_of_le hle]`. This removes the duplicated `hab_val`/`hba` blocks.\n\nUse 2: `hstep` becomes `rw [cyclicDist_eq_min_sub_of_val_le hlt.le]; exact (min_le_left _ _).trans hle`.\n\nUse 3: the last branch of `exists_pair_cyclicDist_le_8` becomes `rw [ZMod.cyclicDist_comm, cyclicDist_eq_min_sub_of_val_le (by omega : x0.val ≤ x4.val)]; exact (min_le_right _ _).trans (by omega)`. This deletes `h40_val`, `h40_ne`, `h04_val` and `hle` (lines 427-438).\n\nAlternatively, reuse `cyclicDist_eq_min_dist_nat` directly with `Nat.dist_eq_sub_of_le`. It is already available in this file.",
+      "benefit": "The tricky `ZMod.neg_val` / nonzero-side-condition argument is proved once instead of three times. The pigeonhole lemma shrinks from about 25 lines of case work to a few lines. If the modulus or the `val` conventions change, only one proof needs maintenance. The reader sees that the wraparound gap is just the complementary arc of the cyclic distance, instead of re-deriving it.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2212.12630/Papers/arxiv_2212_12630/SymmetryAndStandard.lean",
+          "declaration": "cyclicDist_eq_min_dist_nat",
+          "excerpt": "have hab_val : (a - b).val = 43 - (b.val - a.val) := by\n        rw [← neg_sub, ZMod.neg_val]\n        simp only [hba_ne, ↓reduceIte, hba]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2212.12630/Papers/arxiv_2212_12630/SymmetryAndStandard.lean",
+          "declaration": "cyclicDist_eq_min_dist_nat",
+          "excerpt": "have hba : (b - a).val = 43 - (a.val - b.val) := by\n        rw [← neg_sub, ZMod.neg_val]\n        simp only [hab_ne, ↓reduceIte, hab_val]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/PaperLib-73c76b4ba558/PaperLib/Data/ZMod/CyclicMetric.lean",
+          "declaration": "ZMod.cyclicDist_eq_min_val",
+          "excerpt": "cyclicDist i j = min (i - j).val (j - i).val"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 26738,
+    "cache_read_input_tokens": 106574,
+    "output_tokens": 5406,
+    "output_tokens_details": {
+      "thinking_tokens": 2300
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 26738
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.13158240000000002,
+  "duration_ms": 35998,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:28:49",
+  "unit": "file",
+  "source_sha256": "1516f0b30791f112d0084d339e8cacefeb1a6d4077b9296f33c4c1d5679f4c05",
+  "rubric": "repeated-proof-machinery"
+}

@@ -1,0 +1,110 @@
+{
+  "id": "formal-papers-file-0056",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked Defs.lean for existing lemmas on stepsState bounds and step bounds. I found none, so the duplicated blocks are not already covered by an API lemma. I did not verify the proposed lemmas by compiling them. The three findings cover (1) the two edge-membership characterisations, (2) repeated well-formedness bounds on steps and stepsState, and (3) the Eve-strategy edge computation repeated in the mpr direction. I judged other repetition (the parity-interleave case splits, and the adam/eve div-mod decompositions in wellFormed) too small or too context-specific to report.",
+  "findings": [
+    {
+      "declaration": "mem_adamEdges_iff / mem_eveEdges_iff",
+      "start_line": 257,
+      "end_line": 336,
+      "excerpt": "private theorem mem_adamEdges_iff (A B : ParityAutomaton) (hB : B.WellFormed) (e : TwoDimEdge) :",
+      "problem": "mem_adamEdges_iff and mem_eveEdges_iff have essentially identical proofs of about 80 lines each. Both analyse `if ts.isEmpty then [sink edge] else ts.map ...` over `M.trans.filter (src = s ∧ sym = a)` and characterise membership via `∃ Step, ValidFrom ∧ e = ...`. Both split on `ts.isEmpty`. In the empty case both show a sink step is valid by filtering, and in the non-empty case both build `.trans ⟨i,hi⟩` from `List.mem_iff_getElem`. In the converse direction both case on `sink`/`trans i`, derive `p < numStates` from `natToOptState` and `hval`, and show `ts.isEmpty = false`. Only the automaton (B vs A), the edge constructor and the letter/state roles differ. Any fix to the proof, such as a change to the `Step.ValidFrom` API, must be made twice.",
+      "proposed_change": "Add one private lemma over an arbitrary well-formed `M : ParityAutomaton`, an index `s : ℕ`, `a : ℕ` and an edge builder `mk : ℕ → ℕ → TwoDimEdge`, where `mk dstIdx prio` gives an edge. The statement is: `e ∈ (let ts := M.trans.filter fun t ↦ decide (t.src = s) && decide (t.sym = a); if ts.isEmpty then [mk M.numStates 1] else ts.map fun t ↦ mk t.dst t.prio) ↔ ∃ st : M.Step, st.ValidFrom (natToOptState M.numStates s) a ∧ e = mk (optStateToNat M.numStates st.dst) st.prio`. The sink prio `1` needs `Step.sink.prio = 1`, which the existing `rfl` closings suggest holds definitionally. The proof is the current one with the `p`/`q` bookkeeping removed. Then `mem_adamEdges_iff` becomes `simp only [List.mem_flatMap, List.mem_range]` plus the shared lemma applied with `s := p` and `mk := fun d pr ↦ ⟨p*N₂+q, N_A+(d*N₂+q)*α+a, pr, 0⟩`. `mem_eveEdges_iff` is the same with `s := q` and `mk := fun d pr ↦ ⟨N_A+(p'*N₂+q)*α+a, p'*N₂+d, pad1, pr⟩`. The existential reshuffling is a few lines each.",
+      "benefit": "This removes about 80 duplicated lines of delicate list/filter reasoning. The sink and transition correspondence is proved once and reused for both players. Readers can see directly that the Adam and Eve edge sets have the same shape.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "mem_eveEdges_iff",
+          "excerpt": "private theorem mem_eveEdges_iff (A B : ParityAutomaton) (hA : A.WellFormed) (e : TwoDimEdge) :"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "mem_adamEdges_iff",
+          "excerpt": "have hne : ts.isEmpty = false := by"
+        }
+      ]
+    },
+    {
+      "declaration": "simGame_eveWins_mp / simGame_eveWins_mpr / simGame_hist_inv (step and stepsState bounds)",
+      "start_line": 1223,
+      "end_line": 1234,
+      "excerpt": "have hqBdd : ∀ x, A.stepsState (hist.map fun y ↦ y.2.2) = some x → x < A.numStates := by",
+      "problem": "The same well-formedness facts are re-proved inline several times. (a) The bound that `stepsState` of any step list is `none` or `some x` with `x < numStates`, proved by cases on `getLast?`, appears as `hqOpt_bdd` in `simGame_eveWins_mp` (≈line 736) and as `hqBdd` twice in `simGame_eveWins_mpr` (≈1223 and ≈1300). (b) The facts `hdstB_lt` and `hstepB_bdd`/`hstepA_bdd` (every step's destination index is `< numStates+1`, and every step's prio is `≤ max maxPrio 1`) are copied verbatim into both `simGame_eveWins_mp` (≈689–702) and `simGame_eveWins_mpr` (≈1091–1104). `hdstA_lt` in `simGame_hist_inv` (≈916), `hdstB_lt` in `simToTwoDimParityGame_wellFormed` and `step_unique_of_validFrom_dst` repeat the same `cases sink/trans` plus `hlt` argument. The `hstateA_bdd`/`hstepA_bdd_opt` blocks do the same again.",
+      "proposed_change": "Add private lemmas for a well-formed automaton `M`. (1) `step_dst_lt (hM : M.WellFormed) (s : M.Step) : optStateToNat M.numStates s.dst < M.numStates + 1`. (2) `step_prio_le (hM) (s : M.Step) : s.prio ≤ max M.maxPrio 1`. (3) `stepsState_lt (hM) (l : List M.Step) : ∀ x, M.stepsState l = some x → x < M.numStates`. Prove (3) by cases on `l.getLast?`, using `stepsState_of_getLast?_eq_none/some` and `hM.2.2.1` or the transition bound, which is exactly the existing `hqBdd` body. Use (1) and (2) for both `A` and `B`. Then delete the local copies and write `have hqBdd := stepsState_lt hA (hist.map fun y ↦ y.2.2)`, or the hist-specific form. The same lemma also gives `hstateA_bdd`/`hstateB_bdd` by taking the step list `ofFn` of the run prefix. It also gives `hstepB_bdd_opt`/`hstepA_bdd_opt` via (1), and the `hdstB`/`hdstA` blocks inside `simToTwoDimParityGame_wellFormed`.",
+      "benefit": "This removes about 60 lines of near-identical case analysis spread over four large proofs. The large proofs then shrink to their actual game-theoretic content. A change in the well-formedness encoding (the tuple projections `hA.2.2.2.2.1`) is made in one place instead of about ten.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "simGame_eveWins_mp",
+          "excerpt": "have hqOpt_bdd : ∀ k, qOpt = some k → k < A.numStates := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "simGame_eveWins_mpr",
+          "excerpt": "have hstepB_bdd : ∀ sB : B.Step, sB.prio ≤ max B.maxPrio 1 := fun sB ↦ by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "simGame_hist_inv",
+          "excerpt": "have hdstA_lt : ∀ sA : A.Step, optStateToNat A.numStates sA.dst < N₂ := fun sA ↦ by"
+        }
+      ]
+    },
+    {
+      "declaration": "simGame_eveWins_mpr (σG consistency in the Eve-ownership case and in hsim_fol)",
+      "start_line": 1216,
+      "end_line": 1248,
+      "excerpt": "have hσG_eq : σG h =",
+      "problem": "Inside `simGame_eveWins_mpr`, the argument showing that the constructed positional strategy σG answers an odd-length history with the edge `hex_eve_idx … sA …` is written out twice. In the `σG` validity bullet (≈1216–1248) and again in `hsim_fol` (≈1283–1333) the proof obtains `hvalB`, `hq_lt`, defines `hist/r/sA/p'/q`, re-proves `hqBdd`, derives `hvalA` via `natToOptState_optStateToNat` and `hσv`, builds `hcond`, and proves `hσG_eq` by `simp only [σG, dite_eq_left hodd, …, dite_eq_left hcond]`. `hsim_fol` then adds only the `decEve` identification.",
+      "proposed_change": "Before `refine ⟨σG, ?_, ?_⟩`, prove one local lemma: `hσG_edge : ∀ h, G.IsHistory h → ∀ hodd : h.length % 2 = 1, ∃ hcond, G.edges[σG h] = ⟨N_A + (p'*N₂+q)*α + r.1.1, p'*N₂ + optStateToNat A.numStates sA.dst, pad1, sA.prio⟩ ∧ G.lastVertex h = N_A + (p'*N₂+q)*α + r.1.1`. It should state this with `r`, `sA`, `p'` and `q` as in `σG`, and be proved with the current block, using the shared `stepsState_lt` from the previous finding. The ownership bullet then closes with `hlastV.symm` after rewriting by it. `hsim_fol` rewrites `ρ (2*n+1) = σG h` and applies `hdecEve_eq` to the lemma's edge equation.",
+      "benefit": "The delicate dependent-`choose` unfolding of `σG` is done once rather than copied, so the two uses (strategy validity and the follow relation) are visibly about the same edge. This shortens an already very long proof.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "simGame_eveWins_mpr (hsim_fol)",
+          "excerpt": "simp only [σG, dite_eq_left hodd, getElem_fin_congr_sim hlast_idx, hist, r, sA, p', q,"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2310.13498/Papers/arxiv_2310_13498/SimulationGame.lean",
+          "declaration": "simGame_eveWins_mpr (σG validity)",
+          "excerpt": "simp only [σG, dite_eq_left hodd, hist, lastIdx, r, sA, p', q, dite_eq_left hcond]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 51293,
+    "cache_read_input_tokens": 146745,
+    "output_tokens": 6728,
+    "output_tokens_details": {
+      "thinking_tokens": 1726
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 51293
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.210203,
+  "duration_ms": 56516,
+  "turns": 5,
+  "attempts": 1,
+  "judged": "2026-12-07T17:44:59",
+  "unit": "file",
+  "source_sha256": "06a6cfdca7a1ce4b89d2dbae06392b92724821cc6552dff22374d1be41e19b3f",
+  "rubric": "repeated-proof-machinery"
+}

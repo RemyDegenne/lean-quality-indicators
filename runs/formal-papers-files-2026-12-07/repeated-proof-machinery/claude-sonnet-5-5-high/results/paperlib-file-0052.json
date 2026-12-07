@@ -1,0 +1,84 @@
+{
+  "id": "paperlib-file-0052",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole target file. Checked the two uses of the point-group-to-Γ lifting argument inside `translationSubspaceOrthogonalOrbitQuotientIsometryEquiv` (orbit-relation well-definedness and the isometry_toFun branch). Checked the two witness theorems and their duplicated pointGroup = ⊥ and image = {1} ×ˢ range arguments. I did not find an existing Mathlib lemma doing either job. Several smaller repeats were deliberately not reported because they are short calculations: the `v - proj_{T^⊥} v ∈ T` computation (lines ~201, 424), the `+ ((0:T):V)` shift trick, and the repeated local instance boilerplate. The proposed lemmas are untested, since I cannot run Lean.",
+  "findings": [
+    {
+      "declaration": "EuclideanGeometry.translationSubspaceOrthogonalOrbitQuotientIsometryEquiv",
+      "start_line": 460,
+      "end_line": 488,
+      "excerpt": "have hc_eq : ((affineCocycle Γ hT g : V) - (γ 0)) ∈ T := by",
+      "problem": "The proof twice lifts a point-group element g to an element of Γ that acts on the slice p₀ + T^⊥ as g does. The first copy is in the orbit-relation well-definedness branch (lines 460–488). The second is in the `isometry_toFun` branch (lines 529–559). Both repeat the same steps. They split γ 0 into its T and T^⊥ parts to show `affineCocycle g - γ 0 ∈ T`. They convert that to `constVAdd c ∈ Γ`. They form `constVAdd c * γ`. They expand its action with `apply_eq_pointGroupHom_add_zero`, `g.1.map_add`, an `abel` reassociation (`hassoc`) and the fixed-point identity `hp₀`. The two blocks are nearly line-for-line copies, including the 9-line `hc_eq` proof. This is the core geometric argument of the theorem, so any fix would have to be made twice.",
+      "proposed_change": "Inside the proof, right after `hp₀`, prove one local lemma:\n`have hlift : ∀ g : G, ∃ γ' : Γ, ∀ y : Tᗮ, γ'.1 ((p₀ : V) + (y : V)) = (p₀ : V) + (g.1 (y : V))`.\nProof sketch: pick γ ∈ Γ with `pointGroupHom V γ = g.1`. Show `affineCocycle g - γ 0 ∈ T`, using `affineCocycle_eq_of_mem` and `eq_sum_orthogonalProjectionOnto`. Take γ' := constVAdd c * γ with c := affineCocycle g - γ 0. Then γ'(p₀ + y) = c + (g p₀ + g y + γ 0) = (g p₀ + cocycle g) + g y = p₀ + g y by `hp₀ g`.\nThe `∃ γ'` form is needed so that `γ'` can be built once and reused.\nUse 1 (orbit relation, lines 460–488): `obtain ⟨g, hg⟩ := mem_orbit_iff.mp hrel; obtain ⟨γ', hγ'⟩ := hlift g; refine mem_orbit_iff.mpr ⟨γ', ?_⟩; change γ'.1 (p₀ + y₂) = p₀ + y₁; rw [hγ' y₂]; exact congrArg (p₀ + ·) (congrArg Subtype.val hg)`, i.e. use `g.1 y₂ = y₁`.\nUse 2 (isometry, lines 529–562): `obtain ⟨γ', hγ'⟩ := hlift g; refine (orbitDist_mk_le_dist_smul γ' _ _).trans_eq ?_; change dist (γ'.1 (p₀ + y₁)) (p₀ + y₂) = dist (g • y₁) y₂; rw [hγ' y₁, dist_add_left]; rfl`.\nBoth uses then drop `hc_eq`, `hcΓ`, `hassoc` and the action expansion.",
+      "benefit": "One copy of the central argument instead of two near-identical ~30-line copies. The two uses shrink to a few lines each, and a reader sees that each point-group element g is realised by an element of Γ acting on p₀ + T^⊥ as g. Future fixes to the cocycle or fixed-point bookkeeping are made once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Euclidean/TranslationSubspaceQuotient.lean",
+          "declaration": "translationSubspaceOrthogonalOrbitQuotientIsometryEquiv (second copy, isometry_toFun branch)",
+          "excerpt": "have hact : γ'.1 ((p₀ : V) + (y₁ : V)) = (p₀ : V) + (g.1 (y₁ : V)) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Euclidean/TranslationSubspaceQuotient.lean",
+          "declaration": "translationSubspaceOrthogonalOrbitQuotientIsometryEquiv (first copy, left-inverse/orbit relation branch)",
+          "excerpt": "rw [hassoc, hp₀_eq]"
+        }
+      ]
+    },
+    {
+      "declaration": "EuclideanGeometry.not_isClosedAffineSubgroup_rational_translation and EuclideanGeometry.translationSubspace_quotient_vertical_line_witness",
+      "start_line": 642,
+      "end_line": 665,
+      "excerpt": "have hG : pointGroup Γ = ⊥ := by",
+      "problem": "The two witness theorems each define a subgroup of pure translations `{constVAdd v | v ∈ A}` and then reprove, with the same structure, two facts. The first is `pointGroup Γ = ⊥` (lines 642–649 and 710–717). The second is that the image of Γ under `γ ↦ (pointGroupHom γ, γ 0)` equals `{1} ×ˢ A`. This is `hS_eq` at lines 654–665 and `hf_img` at lines 720–733. The two proofs differ only in the parameter type (ℚ and ℝ) and the vector (`(q:ℝ)` versus `t • e₂`). The subgroup constructions with the `one_mem'`, `mul_mem'` and `inv_mem'` fields are also parallel.",
+      "proposed_change": "Add a lemma such as\n`lemma pointGroup_eq_bot_and_image_of_translations (V) (Γ : Subgroup (V ≃ᵃⁱ[ℝ] V)) (A : Set V) (hΓ : ∀ γ, γ ∈ Γ ↔ ∃ v ∈ A, γ = AffineIsometryEquiv.constVAdd ℝ V v) : pointGroup Γ = ⊥ ∧ (fun γ ↦ (pointGroupHom V γ, γ 0)) '' (Γ : Set _) = {1} ×ˢ A`.\nProof sketch: use `pointGroupHom_constVAdd` for the point-group part; in the image, `γ 0 = v` by simp. Alternatively, state the image equality for `{constVAdd (f s) | s}` with `A = range f`.\nThe rational witness then uses A = range ((↑) : ℚ → ℝ). The vertical-line witness uses A = range (fun t ↦ t • e₂). Each witness keeps only its specific part: `closure_prod_eq` and density of ℚ with irrationality of √2 in the first, and `isClosedEmbedding` of the isometry in the second.",
+      "benefit": "Removes two parallel ~25-line proofs. The shared fact, that a translation subgroup has trivial point group and graph {1} × A, is stated once, and each witness shows only what is specific to it (non-closedness via density of ℚ, closedness via an isometric embedding).",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Euclidean/TranslationSubspaceQuotient.lean",
+          "declaration": "translationSubspace_quotient_vertical_line_witness",
+          "excerpt": "{(1 : V ≃ₗᵢ[ℝ] V)} ×ˢ Set.range g := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Euclidean/TranslationSubspaceQuotient.lean",
+          "declaration": "translationSubspace_quotient_vertical_line_witness",
+          "excerpt": "exact ⟨1, Γ.one_mem, map_one _⟩"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 35316,
+    "cache_read_input_tokens": 132200,
+    "output_tokens": 6069,
+    "output_tokens_details": {
+      "thinking_tokens": 1963
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 35316
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.16221999999999998,
+  "duration_ms": 42269,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:43:11",
+  "unit": "file",
+  "source_sha256": "d8f3602beabb71adcc1c15cc174b8a5b514b35c80768aba212b0abdb22a67dd9",
+  "rubric": "repeated-proof-machinery"
+}

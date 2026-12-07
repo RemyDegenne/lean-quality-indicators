@@ -1,0 +1,110 @@
+{
+  "id": "paperlib-file-0036",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I also read IsRightHandedFrame3.eq_inner_smul_add in FrenetSerretMatrix.lean, and grepped PaperLib for existing coordinate-expansion helpers. I found no existing lemma for the swapped-inner expansion, for the frame-derivative expansion, or for the inner product of a frame combination with a frame vector. The proposed lemmas have not been compiled. The twisted-cubic section and the IsFConstantOn.add/smul proofs have only short repeated calculations, so I did not report them.",
+  "findings": [
+    {
+      "declaration": "frame_deriv_equations / transport_theorem (hD_orth)",
+      "start_line": 164,
+      "end_line": 181,
+      "excerpt": "rw [real_inner_comm (deriv F₁ s) (F₁ s), h11, zero_smul, zero_add,\n      real_inner_comm (deriv F₁ s) (F₂ s), real_inner_comm (deriv F₁ s) (F₃ s)] at hexp",
+      "problem": "The expansion of each `deriv F_i s` in the frame is derived twice. `frame_deriv_equations` (lines 164–178) and the `hD_orth` block of `transport_theorem` (lines 276–284) both apply `eq_inner_smul_add` to `deriv F₁ s`, `deriv F₂ s` and `deriv F₃ s`. Both then run the same `real_inner_comm`, `h11`/`h22`/`h33` and `zero_smul` rewrite chains, with the same hypotheses from `frame_inner_derivs`. This is six copies of one fiddly rewrite chain, which would have to be edited in six places if `frame_inner_derivs` changed shape.",
+      "proposed_change": "Add a private lemma next to `frame_inner_derivs`, with the same hypotheses (`hF hF₁ hF₂ hF₃ hs`). It states `deriv F₁ s = ⟪deriv F₁ s, F₂ s⟫ • F₂ s + ⟪deriv F₁ s, F₃ s⟫ • F₃ s ∧ deriv F₂ s = ⟪deriv F₂ s, F₁ s⟫ • F₁ s + ⟪deriv F₂ s, F₃ s⟫ • F₃ s ∧ deriv F₃ s = ⟪deriv F₃ s, F₁ s⟫ • F₁ s + ⟪deriv F₃ s, F₂ s⟫ • F₂ s`.\n\nProof sketch: for each i, apply `hfs.eq_inner_smul_add (deriv F_i s)`, rewrite the swapped inner products with `real_inner_comm`, and kill the diagonal term with `h11`/`h22`/`h33`.\n\nIn `frame_deriv_equations`, replace each `hexp` block by a projection of this lemma. The `cross3_*` rewriting (lines 167–169, 173–175, 179–181) stays. In `transport_theorem`, replace lines 276–284 by `obtain ⟨hdF₁, hdF₂, hdF₃⟩ := frame_deriv_expansion ...` followed by the existing `rw [hdF₁, hdF₂, hdF₃]` and `simp only ...; module`.",
+      "benefit": "The inner-product-swapping bookkeeping appears once and is named. `frame_deriv_equations` and `transport_theorem` then show only their distinct cross-product and module arguments. Maintenance touches one proof instead of six copies.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Manifold/MovingFrame/DarbouxVector.lean",
+          "declaration": "transport_theorem",
+          "excerpt": "rw [real_inner_comm (deriv F₂ s) (F₂ s), h22, zero_smul, add_zero,\n      real_inner_comm (deriv F₂ s) (F₁ s), real_inner_comm (deriv F₂ s) (F₃ s)] at hdF₂"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Manifold/MovingFrame/DarbouxVector.lean",
+          "declaration": "frame_deriv_equations",
+          "excerpt": "rw [real_inner_comm (deriv F₂ s) (F₂ s), h22, zero_smul, add_zero,\n      real_inner_comm (deriv F₂ s) (F₁ s), real_inner_comm (deriv F₂ s) (F₃ s)] at hexp"
+        }
+      ]
+    },
+    {
+      "declaration": "fConstantLinearEquiv (left_inv, right_inv) / isFConstantOn_iff_exists_const_coeffs",
+      "start_line": 518,
+      "end_line": 539,
+      "excerpt": "· simp [s₀, inner_add_left, real_inner_smul_left, hfs.norm_t, hfs.inner_n_t, hfs.inner_b_t]",
+      "problem": "The fact that the F_i-component of `c₁•F₁ + c₂•F₂ + c₃•F₃` is `c_i` is re-proved three times. It appears as `left_inv` (lines 522–524), as `hc₁`/`hc₂`/`hc₃` in `right_inv` (lines 531–539), and as the three `hin` blocks in `isFConstantOn_iff_exists_const_coeffs` (lines 443–460). Each time it is spelled as a `simp` call with the same `inner_add_left, real_inner_smul_left` and orthonormality facts, nine times in total. Each copy lists a different subset of frame facts by hand, so any change to the frame API means editing all nine.",
+      "proposed_change": "Add a lemma in the `IsRightHandedFrame3` namespace, or a private lemma here, for a right-handed frame `hf : IsRightHandedFrame3 t n b`. It states `⟪c₁ • t + c₂ • n + c₃ • b, t⟫ = c₁`, `⟪c₁ • t + c₂ • n + c₃ • b, n⟫ = c₂` and `⟪c₁ • t + c₂ • n + c₃ • b, b⟫ = c₃`.\n\nProof sketch: `simp only [inner_add_left, real_inner_smul_left, hf.norm_t, hf.inner_n_t, hf.inner_b_t, ...]; ring`, once per component.\n\nThen `left_inv` becomes `ext i; fin_cases i` with each case closed by `simpa [s₀] using hfs.inner_comb_t ...`. In `right_inv`, `hc₁`–`hc₃` are `rw [hW₀ s₀, hform s₀.1 s₀.2]; exact hfs.inner_comb_t ..`. In the iff proof, `hin` is the lemma applied to the coefficients `deriv (fun t ↦ ⟪W t, F_i t⟫) r` and `0`, after `relativeDeriv_def`.",
+      "benefit": "The orthonormal-coefficient computation is stated once as a readable lemma instead of nine slightly different `simp` calls. The three proofs then read as the mathematical steps: coefficient extraction followed by constancy or inversion.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Manifold/MovingFrame/DarbouxVector.lean",
+          "declaration": "fConstantLinearEquiv.right_inv",
+          "excerpt": "simp [inner_add_left, real_inner_smul_left, hfs.inner_t_n, hfs.norm_n, hfs.inner_b_n]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Manifold/MovingFrame/DarbouxVector.lean",
+          "declaration": "isFConstantOn_iff_exists_const_coeffs",
+          "excerpt": "simp only [relativeDeriv_def, inner_add_left, real_inner_smul_left, (hF r hr).inner_t_n,"
+        }
+      ]
+    },
+    {
+      "declaration": "existsUnique_frameDarbouxVector / transport_theorem / isFConstantOn_iff_exists_const_coeffs",
+      "start_line": 259,
+      "end_line": 272,
+      "excerpt": "have h0 := hfs.eq_inner_smul_add (W s)\n    rwa [real_inner_comm (W s) (F₁ s), real_inner_comm (W s) (F₂ s),\n      real_inner_comm (W s) (F₃ s)] at h0",
+      "problem": "The library's `IsRightHandedFrame3.eq_inner_smul_add` puts the frame vector first in each inner product, `⟪t, v⟫`. This file wants the other order, `⟪v, F_i⟫`. So the same `eq_inner_smul_add` plus three `real_inner_comm` rewrites is repeated in `transport_theorem` for `W s` (lines 259–262) and for `deriv W s` (lines 268–272). The same pair appears again in `isFConstantOn_iff_exists_const_coeffs` (lines 461–463) and in the `calc` of `existsUnique_frameDarbouxVector` (line 216 and the following step). That is four places with the same conversion done by hand.",
+      "proposed_change": "State once, for a right-handed frame `hf : IsRightHandedFrame3 t n b`, `v = ⟪v, t⟫ • t + ⟪v, n⟫ • n + ⟪v, b⟫ • b`. This could be a private lemma here or a companion theorem to `eq_inner_smul_add` in FrenetSerretMatrix.lean.\n\nProof: `rw [real_inner_comm v t, real_inner_comm v n, real_inner_comm v b]; exact hf.eq_inner_smul_add v`, with the rewrite direction adjusted as needed.\n\nThen `hW_exp := hfs.<new> (W s)`, `hdW_exp := hfs.<new> (deriv W s)`, and `hexp` in the coefficient theorem becomes `(hF s hs).<new> (W s)` followed by the three `hc_i` rewrites. In `existsUnique_frameDarbouxVector`, `hΔ0` can use it to drop the middle `calc` step.",
+      "benefit": "This removes about four copies of the comm-swapping step. It also keeps the expansion in the `⟪v, F_i⟫` convention used by `relativeDeriv`, `IsFConstantOn` and the coefficient statements. Because the single lemma is used in at least four proofs, the change is more than a one-off wrapper.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Manifold/MovingFrame/DarbouxVector.lean",
+          "declaration": "existsUnique_frameDarbouxVector",
+          "excerpt": "Δ = ⟪F₁ s, Δ⟫ • F₁ s + ⟪F₂ s, Δ⟫ • F₂ s + ⟪F₃ s, Δ⟫ • F₃ s := hfs.eq_inner_smul_add Δ"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Manifold/MovingFrame/DarbouxVector.lean",
+          "declaration": "isFConstantOn_iff_exists_const_coeffs",
+          "excerpt": "have hexp := (hF s hs).eq_inner_smul_add (W s)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/DifferentialGeometry/FrenetSerretMatrix.lean",
+          "declaration": "IsRightHandedFrame3.eq_inner_smul_add",
+          "excerpt": "v = ⟪t, v⟫ • t + ⟪n, v⟫ • n + ⟪b, v⟫ • b"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 50284,
+    "cache_read_input_tokens": 179731,
+    "output_tokens": 7157,
+    "output_tokens_details": {
+      "thinking_tokens": 1782
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 50284
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2152731,
+  "duration_ms": 47882,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:38:02",
+  "unit": "file",
+  "source_sha256": "a22d520d97665b8a153fd6b7f904b943783e094102052b94e6e9e30fd3f65878",
+  "rubric": "repeated-proof-machinery"
+}

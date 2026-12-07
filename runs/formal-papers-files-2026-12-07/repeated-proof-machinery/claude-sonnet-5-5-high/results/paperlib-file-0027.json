@@ -1,0 +1,104 @@
+{
+  "id": "paperlib-file-0027",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and focused on repeated proof blocks. I read the three \"2 • x = 0\" blocks and their surrounding proofs in full. For the Gromov-product blocks I checked the grep hits and the surrounding code. The rewrites are sketched, not compiled. I also saw smaller repeats that I did not report. Examples are the `2 • s + t ≤ t` pattern in `interval_convex`, `gate_maps_between` and `eq_zero_of_add_le_right`, and the symmetric cases in `change_basepoint`. These already use helper lemmas or are tied to the specific geometry.",
+  "findings": [
+    {
+      "declaration": "IsTree.mem_segment_iff_dist_add_dist, IsTree.isMedianSpace, algebra_to_medianSpace (hmem_int)",
+      "start_line": 855,
+      "end_line": 860,
+      "excerpt": "have h2m : 2 • d m u = 0 := add_left_cancel (a := d x m + d m y) (by",
+      "problem": "Three proofs repeat the same argument. Two points w and w' are both 'between' u and v, and w lies between u and w' and between v and w'. The proofs add the four betweenness equations, and the `calc` ends in `d u v + 0`. Each proof then derives `2 • d w w' = 0` and concludes `w = w'` through `eq_zero_of_two_nsmul_eq_zero` and `d.eq_zero_iff`. Only the point names differ. Each copy is a 4-line `calc` with `two_nsmul`/`abel`/`d.symm` bookkeeping. A change to the pattern has to be made three times.",
+      "proposed_change": "Add one private lemma after `between_trans`:\n`private lemma eq_of_between_between {d : LambdaMetric Λ X} {u v w w' : X} (h1 : d u w' = d u w + d w w') (h2 : d v w' = d v w + d w w') (h3 : d u v = d u w + d w v) (h4 : d u v = d u w' + d w' v) : w = w'`.\nProof sketch: `d u v + 2 • d w w' = (d u w + d w w') + (d v w + d w w') = d u w' + d v w' = d u v + 0`, using h3 for the left side, h1 and h2, `d.symm`, and h4. Cancel `d u v`, then apply `eq_zero_of_two_nsmul_eq_zero` and `d.eq_zero_iff`.\nRewritten uses:\n- `algebra_to_medianSpace`, `hmem_int`: `exact (eq_of_between_between hw_um' hw_vm' hw_uv huv).symm ▸ ...`. That is, apply it with (u, v, w, m') and get `w = m'`, then rewrite the membership goal. The four hypotheses are already in scope.\n- `IsTree.mem_segment_iff_dist_add_dist`: `obtain rfl := eq_of_between_between (u := x) (v := y) (w := m) (w' := u) h2.symm hyu h1.symm hadd.symm`. Then `exact hm_inter.1` as before.\n- `IsTree.isMedianSpace`: apply it with (y, z, m, m'), taking h1 and h2 from `hm'y` and `hm'z` after `d.symm`/`add_comm`, h3 as `hyz`, and h4 as `hyz'`. Conclude `m' = m` with `.symm`.\nNo new imports are needed, since `LambdaMetric` and `eq_zero_of_two_nsmul_eq_zero` are already available.",
+      "benefit": "This removes three 6–7 line `calc` blocks and puts the 'unique point between' argument in one lemma with a clear statement. The three consumers then read as direct applications, and future tree/median lemmas can reuse the helper.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "IsTree.isMedianSpace",
+          "excerpt": "have h2m : 2 • d m' m = 0 := add_left_cancel (a := d m y + d m z) (by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "algebra_to_medianSpace",
+          "excerpt": "have h2w : 2 • d w m' = 0 := add_left_cancel (a := d u v) (by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "private eq_zero_of_two_nsmul_eq_zero",
+          "excerpt": "private lemma eq_zero_of_two_nsmul_eq_zero {Λ : Type*} [AddCommGroup Λ] [LinearOrder Λ]"
+        }
+      ]
+    },
+    {
+      "declaration": "Gromov product equals distance-to-median blocks: IsTree.isGromovHyperbolicWith_zero (hgp), IsTree.exists_coe_eq_gromovProduct, algebra_to_medianSpace, hasFiniteMedianRank_one_of_isGromovHyperbolicWith_zero (hgp1/hgp2/hgp3), isTree_of_isGeodesic_of_isGromovHyperbolicWith_zero (h1, h2, hub₁, hvb₂, huy, huz)",
+      "start_line": 955,
+      "end_line": 957,
+      "excerpt": "have hgp1 : d.gromovProduct (f b00) (f b10) (f b11) = (d (f b00) (f b10) : DivisibleHull Λ) := by",
+      "problem": "The same computation is redone about ten times. If a point m lies between p and a, between a and b, and between p and b, then `d.gromovProduct p a b = (d p m : DivisibleHull Λ)`. Each time the proof does `rw [eq_comm, d.coe_eq_gromovProduct_iff, d.symm ..., <betweenness equalities>, two_nsmul]; abel`. The special case m = a is used for hgp1, hgp2, h1, h2, hub₁, hvb₂, huy and huz. The full median case is used in `IsTree.isGromovHyperbolicWith_zero`, `IsTree.exists_coe_eq_gromovProduct` and the last bullet of `algebra_to_medianSpace`. The `d.symm` rewrites have to be matched to each context, so the copies differ in detail. Maintenance is error-prone.",
+      "proposed_change": "Add two public lemmas in `GromovProduct`, using `coe_eq_gromovProduct_iff`:\n1. `theorem gromovProduct_eq_dist_of_between_all {p a b m : X} (h1 : d p a = d p m + d m a) (h2 : d a b = d a m + d m b) (h3 : d p b = d p m + d m b) : d.gromovProduct p a b = (d p m : DivisibleHull Λ)`.\n   Proof: `rw [eq_comm, coe_eq_gromovProduct_iff, d.symm a p, d.symm b p, h1, h2, h3, d.symm m a, two_nsmul]; abel`. This is the existing proof of the local `hgp`.\n2. `theorem gromovProduct_eq_left_of_dist_add {p a b : X} (h : d p b = d p a + d a b) : d.gromovProduct p a b = (d p a : DivisibleHull Λ)`. It is the m = a case, proved from `coe_eq_gromovProduct_iff`, `two_nsmul` and `abel`.\nThen:\n- `hasFiniteMedianRank_one_of_isGromovHyperbolicWith_zero`: `hgp1 := d.gromovProduct_eq_left_of_dist_add hd1`, and likewise `hgp2`. `hgp3` stays as a zero case.\n- `hseg_char` and `h_common_pt`: replace h1, h2, hub₁, hvb₂, huy and huz by one-line applications of lemma 2 to the betweenness facts already in scope.\n- `IsTree.isGromovHyperbolicWith_zero`: delete the local `hgp` and use lemma 1.\n- `IsTree.exists_coe_eq_gromovProduct`: `⟨d p m, (d.gromovProduct_eq_dist_of_between_all ..).symm⟩`.\n- `algebra_to_medianSpace`: the last bullet becomes lemma 1 applied to `hac`, `hbc`, `hab`.\nThe imports are unchanged.",
+      "benefit": "This removes about ten 3–5 line rewrite scripts. It also names the fact that the Gromov product at a basepoint is the distance to the median, which the module docstring already highlights. The consumers then show only the mathematical case analysis, and a change to the `gromovProduct` definition would be repaired in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "IsTree.isGromovHyperbolicWith_zero",
+          "excerpt": "have hgp {a b m : X} (h : d p a = d p m + d m a ∧ d a b = d a m + d m b ∧"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "isTree_of_isGeodesic_of_isGromovHyperbolicWith_zero (hseg_char)",
+          "excerpt": "have h1 : d.gromovProduct x u y = (d x u : DivisibleHull Λ) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "isTree_of_isGeodesic_of_isGromovHyperbolicWith_zero (h_common_pt)",
+          "excerpt": "have hub₁ : d.gromovProduct a u b₁ = (c : DivisibleHull Λ) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "isTree_of_isGeodesic_of_isGromovHyperbolicWith_zero (second part)",
+          "excerpt": "have huy : d.gromovProduct x u y = (d x u : DivisibleHull Λ) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/Metric/LambdaMetric/Hyperbolic.lean",
+          "declaration": "IsTree.exists_coe_eq_gromovProduct",
+          "excerpt": "rw [d.coe_eq_gromovProduct_iff, d.symm x p, d.symm y p, h1, h2, h3, d.symm m x, two_nsmul]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 50521,
+    "cache_read_input_tokens": 102800,
+    "output_tokens": 8881,
+    "output_tokens_details": {
+      "thinking_tokens": 4289
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 50521
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2254045,
+  "duration_ms": 61162,
+  "turns": 5,
+  "attempts": 1,
+  "judged": "2026-12-07T17:34:58",
+  "unit": "file",
+  "source_sha256": "3b15fd1a839e02e6f38955f64de6c1a3545c9c5e0e74cb3dc4b7fc4c28cf96bb",
+  "rubric": "repeated-proof-machinery"
+}

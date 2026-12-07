@@ -1,0 +1,131 @@
+{
+  "id": "paperlib-file-0060",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with detailed attention to sections 1–3 and the final theorem. Only visible duplication was considered. I could not compile anything, so the proposed lemma statements and proof sketches are untested. I did not find named API for the coefficient functionals in the readable roots; `cosCoeffCLM` and `sinCoeffCLM` are used from `PeriodicVectorSobolev`, and their definitions were not located. The long main proof's Stage 3 and Stage 4 are mostly distinct arguments, so I did not report them.",
+  "findings": [
+    {
+      "declaration": "UnitAddTorus.boxFourierProj_eq_sum_modeBasis",
+      "start_line": 361,
+      "end_line": 444,
+      "excerpt": "  · rw [PeriodicVectorSobolev.torusSinCoeff_boxFourierProj, val_finset_sum,\n      torusSinCoeff_lp_finset_sum]",
+      "problem": "The two bullets of `eq_of_torusCoeff_eq` (cos at 361–402, sin at 403–444) are line-for-line copies. Each contains the same `hterm` computation through `singleChannelCLM`, the same `hinner` regrouping of the `Bool`/`Fin m` sum, the same `Finset.sum_attach` step and the same appeal to `torusCoeff_sum_torusModeBox`. Only `torusCosCoeff` and `torusSinCoeff` are swapped, and `.1` becomes `.2`. The same duplication exists one level down: `torusCosCoeff_finset_sum` and `torusSinCoeff_finset_sum` (231–257), and `hterm_cos` and `hterm_sin` (271–289). Any change to `ModeIdx`, `modeBasis` or `modeCoeff` must be edited twice.",
+      "proposed_change": "Introduce one private Bool-indexed coefficient, `torusCoeffB (b : Bool) (f) (n) := if b then torusCosCoeff f n else torusSinCoeff f n`. `modeCoeff` already dispatches on a Bool in the same way. Prove `torusCoeffB_add`, `torusCoeffB_smul`, `torusCoeffB_finset_sum` and `torusCoeffB_comp_clm` once, by `cases b` on the existing cos/sin lemmas. Then state and prove `∀ b n j, torusCoeffB b (boxFourierProj N u).val n j = torusCoeffB b (∑ μ, modeCoeff μ u • modeBasis s' μ).val n j` once, using `hterm`, `hinner` and `torusCoeff_sum_torusModeBox` with `.1`/`.2` chosen by `b`. Finish with `eq_of_torusCoeff_eq (fun n ↦ …) (fun n ↦ …)` using `b = true` and `b = false`. The two `*_finset_sum` lemmas collapse into `torusCoeffB_finset_sum`, and `hterm_cos` and `hterm_sin` can be merged in the same way.",
+      "benefit": "This removes about 40 duplicated lines of nontrivial rewriting and the pair of `*_finset_sum` lemmas. Cos/sin consistency then holds by construction, so the proof of the box-projection expansion is stated once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.boxFourierProj_eq_sum_modeBasis (cos branch)",
+          "excerpt": "rw [PeriodicVectorSobolev.torusCosCoeff_boxFourierProj, val_finset_sum,\n      torusCosCoeff_lp_finset_sum]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.modeCoeff",
+          "excerpt": "if μ.2.1 then torusCosCoeff u.val μ.1.1 μ.2.2 else torusSinCoeff u.val μ.1.1 μ.2.2"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.torusSinCoeff_finset_sum",
+          "excerpt": "torusSinCoeff (fun x ↦ ∑ i ∈ s, f i x) n = ∑ i ∈ s, torusSinCoeff (f i) n"
+        }
+      ]
+    },
+    {
+      "declaration": "UnitAddTorus.continuous_modeCoeff / UnitAddTorus.continuous_layer2PreAct",
+      "start_line": 462,
+      "end_line": 476,
+      "excerpt": "  · have heq : modeCoeff (s' := s') μ =\n        fun u ↦ (EuclideanSpace.proj μ.2.2) (PeriodicVectorSobolev.cosCoeffCLM μ.1.1 u) := by\n      ext u; simp [modeCoeff, h, EuclideanSpace.proj]",
+      "problem": "Continuity of the scalar coefficient functional `u ↦ torusCosCoeff u.val k r` or `u ↦ torusSinCoeff u.val k r` is proved four times. It appears twice in `continuous_modeCoeff` and twice as `hc_cont` and `hs_cont` inside `continuous_layer2PreAct` (lines 760–775). Each copy rewrites the function to `EuclideanSpace.proj r ∘ cosCoeffCLM k` or `EuclideanSpace.proj r ∘ sinCoeffCLM k`, using `simp [EuclideanSpace.proj]`, and then composes continuities. The second pair carries an extra `continuous_fst` composition and a long type ascription.",
+      "proposed_change": "Add two private lemmas in section 2. `continuous_torusCosCoeff_apply {d m s} (k) (r : Fin m) : Continuous fun u : PeriodicEuclideanSobolev d s m ↦ torusCosCoeff u.val k r` has proof `(EuclideanSpace.proj r).continuous.comp (PeriodicVectorSobolev.cosCoeffCLM k).continuous` after `simp [EuclideanSpace.proj]`. `continuous_torusSinCoeff_apply` is the sin analogue. Then `continuous_modeCoeff` is `by_cases h : μ.2.1` with `simpa [modeCoeff, h] using continuous_torus…Coeff_apply …`. In `continuous_layer2PreAct`, `hc_cont` is `(continuous_torusCosCoeff_apply k r).comp continuous_fst`, and `hs_cont` is the sin analogue.",
+      "benefit": "The four near-identical blocks become two reusable facts. `continuous_layer2PreAct` shortens by about 15 lines, and the coefficient-continuity argument stays in one place if the representation of `cosCoeffCLM` changes.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.continuous_layer2PreAct",
+          "excerpt": "fun p ↦ (EuclideanSpace.proj r) (PeriodicVectorSobolev.cosCoeffCLM k p.1) from"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.continuous_layer2PreAct",
+          "excerpt": "fun p ↦ (EuclideanSpace.proj r) (PeriodicVectorSobolev.sinCoeffCLM k p.1) from"
+        }
+      ]
+    },
+    {
+      "declaration": "UnitAddTorus.sum_integral_inputModeField_mul_dirModeField (hP_coeff / hU_coeff)",
+      "start_line": 632,
+      "end_line": 673,
+      "excerpt": "    have hcos_u : torusCosCoeff U n r = torusCosCoeff (dirModeField M wi r) n :=\n      (congrArg (fun v : EuclideanSpace ℝ (Fin d_a) ↦ v r)\n        (torusCosCoeff_congr_ae (MemLp.coeFn_toLp hU_lp) n)).trans",
+      "problem": "`hP_coeff` and `hU_coeff` repeat the same argument for the weighted field `P` and the unweighted field `U`. The `Lp` coefficient of `toLp f` at channel `r` is transferred to the scalar coefficient of `fun x ↦ f x r` via `torusCosCoeff_congr_ae`, `MemLp.coeFn_toLp` and `torusCosCoeff_comp_clm (EuclideanSpace.proj r)`. This is written four times (`hcos_p`, `hsin_p`, `hcos_u`, `hsin_u`, lines 640–669). Each copy also carries its own `let pr := EuclideanSpace.proj r`. Both blocks then finish with `torusCoeff_sum_torusModeBox`, and `hU_coeff` is the weight-1 case of `hP_coeff`.",
+      "proposed_change": "Add a private lemma `torusCoeff_toLp_apply {d m} {f : UnitAddTorus (Fin d) → EuclideanSpace ℝ (Fin m)} (hf : Continuous f) (hlp : MemLp f 2 volume) (n) (r) : torusCosCoeff (hlp.toLp f) n r = torusCosCoeff (fun x ↦ f x r) n ∧ torusSinCoeff (hlp.toLp f) n r = torusSinCoeff (fun x ↦ f x r) n`. Its proof is the existing `congrArg … .trans (…comp_clm pr …).symm` chain, written once. Optionally, generalise `inputModeField` to take a weight `w : (Fin d → ℤ) → ℝ`, so that `dirModeField` is the case `w = 1`. Then `hP_coeff` and `hU_coeff` become one lemma, `hW_coeff`, that applies the shared transfer lemma and then `torusCoeff_sum_torusModeBox`.",
+      "benefit": "This removes four repeated rewriting chains and one of the two near-identical `coeff` blocks. It also makes explicit that the `U` computation is the unweighted instance of `P`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.sum_integral_inputModeField_mul_dirModeField (hcos_p)",
+          "excerpt": "have hcos_p : torusCosCoeff P n r = torusCosCoeff (inputModeField M a r) n :="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.sum_integral_inputModeField_mul_dirModeField (hsin_u)",
+          "excerpt": "have hsin_u : torusSinCoeff U n r = torusSinCoeff (dirModeField M wi r) n :="
+        }
+      ]
+    },
+    {
+      "declaration": "UnitAddTorus.torusCoeff_ϕCos / UnitAddTorus.torusCoeff_ϕSin",
+      "start_line": 174,
+      "end_line": 217,
+      "excerpt": "  have hm := mFourierCoeff_linComb_mFourier (1 / 2 : ℂ) (1 / 2 : ℂ) k n\n  rw [← hdecomp, mFourierCoeff_ofReal_eq (integrable_of_cont (continuous_ϕCos k)) n] at hm\n  have hre := congrArg Complex.re hm; have him := congrArg Complex.im hm",
+      "problem": "`torusCoeff_ϕCos` and `torusCoeff_ϕSin` run the same pipeline, with different constants. Each writes `ϕ` as `α·mFourier(-k) + β·mFourier k` using `mFourier_neg`, then applies `mFourierCoeff_linComb_mFourier` and `mFourierCoeff_ofReal_eq`. Each then takes `re` and `im`, runs an identical `simp only [add_re, add_im, mul_re, …]`, and evaluates `(if n = _ then 1 else 0).im = 0` by hand (`h1` and `h2` are verbatim copies). Only the coefficients `(1/2, 1/2)` versus `(-I/2, I/2)` and the final arithmetic differ. A third lemma of the same shape would have to repeat the pipeline again.",
+      "proposed_change": "Prove one lemma. For real `f` with `Continuous f` and `hdecomp : ∀ z, (f z : ℂ) = α * mFourier (-k) z + β * mFourier k z`, it gives `torusCosCoeff f n = (α * (if n = -k then 1 else 0) + β * (if n = k then 1 else 0)).re ∧ torusSinCoeff f n = (…).im`. The proof is the shared `hm`, `hre` and `him` portion, including the `simp only` normalisation. Then `torusCoeff_ϕCos` and `torusCoeff_ϕSin` supply `hdecomp` (using `mFourier_neg`, as now) and finish by evaluating the `re` and `im` of the `if` expressions, which is `split_ifs <;> simp`. The duplicated `h1` and `h2` disappear.",
+      "benefit": "The Fourier-coefficient bookkeeping, which is the delicate part, is stated and proved once. Each of the two cos/sin facts reduces to a short decomposition, so a further real carrier or a change in the `mFourierCoeff` convention touches one lemma.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.torusCoeff_ϕSin",
+          "excerpt": "have hm := mFourierCoeff_linComb_mFourier (-I / 2 : ℂ) (I / 2 : ℂ) k n"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Fourier/NeuralOperator/UniversalApproximation.lean",
+          "declaration": "UnitAddTorus.torusCoeff_ϕSin",
+          "excerpt": "have h1 : (if n = -k then (1 : ℂ) else 0).im = 0 := by split_ifs <;> norm_num"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 67113,
+    "cache_read_input_tokens": 259888,
+    "output_tokens": 9276,
+    "output_tokens_details": {
+      "thinking_tokens": 2531
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 67113
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2865513,
+  "duration_ms": 57076,
+  "turns": 10,
+  "attempts": 1,
+  "judged": "2026-12-07T17:46:09",
+  "unit": "file",
+  "source_sha256": "15ab21e77cdc1eb066dab48b3ae557e9b5e01550b92b26e2e0435107ebc6545a",
+  "rubric": "repeated-proof-machinery"
+}

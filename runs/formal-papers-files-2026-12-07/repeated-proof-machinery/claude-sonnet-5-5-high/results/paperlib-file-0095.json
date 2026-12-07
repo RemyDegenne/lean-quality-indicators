@@ -1,0 +1,105 @@
+{
+  "id": "paperlib-file-0095",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and then re-read lines 163–190 and 625–725 closely. I judged the `0`-based and `1`-based theorem pairs, the left and right shift lemmas, and the `comp_equiv` and `image_add_right` families. The `comp_equiv` and `image_add_right` families are mostly `simp only` wrappers, so I did not report them. I also did not report `familyScope_image_add_one`, which uses two similar branches inside one proof. I only checked the proposed shared lemmas against the file's own definitions and hypotheses. None of them has been compiled, and the exact `omega` and `simp` steps may need small adjustments.",
+  "findings": [
+    {
+      "declaration": "IsFullStrongDTS.zero_mem_and_mem_of_subset_Iic / IsFullStrongDTS.one_mem_and_add_one_mem_of_subset_Icc",
+      "start_line": 670,
+      "end_line": 699,
+      "excerpt": "rcases Finset.mem_biUnion.mp hmem with ⟨i, _, hi⟩\n  rcases mem_posDiffFinset_iff.mp hi with ⟨a, ha, b, hb, hab, hdiff⟩",
+      "problem": "Both theorems open with the same argument. It shows that `M ∈ Finset.Icc 1 M` is in the union of the positive-difference sets of a full strong DTS, so some block `T i` has `a < b` in `T i` with `b - a = M`. Both then run the same `omega` bound-and-unpack tail. Only the way the two bounds on `a` and `b` are extracted differs. The 5-line existence argument is copied verbatim, so any change to how the biUnion or `Icc` membership is handled has to be made twice.",
+      "proposed_change": "Add a private lemma, placed before line 668:\n\nprivate lemma IsFullStrongDTS.exists_mem_sub_eq {ι : Type*} [Fintype ι] {T : ι → Finset ℕ} {w M : ℕ} (h : IsFullStrongDTS T w M) (hM : 0 < M) : ∃ i, ∃ a ∈ T i, ∃ b ∈ T i, a < b ∧ b - a = M\n\nProof: move lines 674–678 here, i.e. `have hmem : M ∈ univ.biUnion ... := by rw [h.biUnion_eq]; exact Finset.mem_Icc.mpr ⟨hM, le_rfl⟩`, then `obtain ⟨i, _, hi⟩ := Finset.mem_biUnion.mp hmem` and `obtain ⟨a, ha, b, hb, hab, hdiff⟩ := mem_posDiffFinset_iff.mp hi`, and finish with `exact ⟨i, a, ha, b, hb, hab, hdiff⟩`.\n\nThen the two uses become:\n- zero version: `obtain ⟨i, a, ha, b, hb, hab, hdiff⟩ := h.exists_mem_sub_eq hM; have hbM : b ≤ M := Finset.mem_Iic.mp (hsub i hb); exact ⟨i, (show a = 0 by omega) ▸ ha, (show b = M by omega) ▸ hb⟩`\n- one version: `obtain ⟨i, a, ha, b, hb, hab, hdiff⟩ := h.exists_mem_sub_eq hM; have ha1 := (Finset.mem_Icc.mp (hsub i ha)).1; have hbM := (Finset.mem_Icc.mp (hsub i hb)).2; exact ⟨i, (show a = 1 by omega) ▸ ha, (show b = M + 1 by omega) ▸ hb⟩`",
+      "benefit": "The shared fact is stated once, as 'a full strong DTS has a block with two elements differing by `M`'. Each convention-specific theorem then reduces to a short bound-chasing step. The two statements are visibly parallel, and the proof no longer needs to be kept in sync by hand.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/Additive/DifferenceTriangleSet/Basic.lean",
+          "declaration": "IsFullStrongDTS.zero_mem_and_mem_of_subset_Iic",
+          "excerpt": "have hmem : M ∈ Finset.univ.biUnion fun i ↦ posDiffFinset (T i) := by\n    rw [h.biUnion_eq]\n    exact Finset.mem_Icc.mpr ⟨hM, le_rfl⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/Additive/DifferenceTriangleSet/Basic.lean",
+          "declaration": "IsFullStrongDTS.one_mem_and_add_one_mem_of_subset_Icc",
+          "excerpt": "rcases mem_posDiffFinset_iff.mp hi with ⟨a, ha, b, hb, hab, hdiff⟩"
+        }
+      ]
+    },
+    {
+      "declaration": "IsStrongDTS.familyScope_le_of_subset_Iic / IsStrongDTS.familyScope_le_of_subset_Icc_one",
+      "start_line": 629,
+      "end_line": 666,
+      "excerpt": "have hicc := Finset.mem_Icc.mp (h.biUnion_subset hdiff)",
+      "problem": "Both theorems prove the same key step: if `c ∈ T i`, `a ∈ T i` and `c < a`, then `a - c` is a positive difference of the family, hence `a - c ≤ M`. They do this by repeating the same `sub_mem_posDiffFinset`, `mem_biUnion`, `biUnion_subset` and `Icc` unpacking, once with `c = 0` and once with `c = 1`. Only the numeral differs. The surrounding `familyScope_le_iff`, `setScope_le_iff` and case-split scaffolding is also duplicated.",
+      "proposed_change": "Add a lemma stating the key step once:\n\nprivate lemma IsStrongDTS.le_add_of_mem_of_lt {ι : Type*} [Fintype ι] {T : ι → Finset ℕ} {w M : ℕ} (h : IsStrongDTS T w M) {i : ι} {c a : ℕ} (hc : c ∈ T i) (ha : a ∈ T i) (hca : c < a) : a - c ≤ M\n\nProof: `have hd : a - c ∈ Finset.univ.biUnion fun j ↦ posDiffFinset (T j) := Finset.mem_biUnion.mpr ⟨i, Finset.mem_univ i, sub_mem_posDiffFinset hc ha hca⟩; exact (Finset.mem_Icc.mp (h.biUnion_subset hd)).2`.\n\nThen both theorems shrink to `rw [familyScope_le_iff]; intro i; rw [setScope_le_iff]; intro a ha`. After that, split on `0 ∈ T i` (respectively `1 ∈ T i`) and on `a ≤ 0` (respectively `a ≤ 1`). In the positive branch, use `h.le_add_of_mem_of_lt h0 ha hpos` and `omega`. In the other branch, use the `hsub` bound.",
+      "benefit": "The reusable statement, 'an element of a block exceeds another element of the same block by at most `M`', is proved once. Each convention-specific theorem then shows only its own base-point case analysis. Any further base-point conventions, such as `c = 2`, could reuse it.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/Additive/DifferenceTriangleSet/Basic.lean",
+          "declaration": "IsStrongDTS.familyScope_le_of_subset_Iic",
+          "excerpt": "Finset.mem_biUnion.mpr ⟨i, Finset.mem_univ i, sub_mem_posDiffFinset h0 ha hpos⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/Additive/DifferenceTriangleSet/Basic.lean",
+          "declaration": "IsStrongDTS.familyScope_le_of_subset_Icc_one",
+          "excerpt": "Finset.mem_biUnion.mpr ⟨i, Finset.mem_univ i, sub_mem_posDiffFinset h1 ha hgt⟩"
+        }
+      ]
+    },
+    {
+      "declaration": "posDiffFinset_image_add_left / posDiffFinset_image_add_right",
+      "start_line": 166,
+      "end_line": 187,
+      "excerpt": "  · rintro ⟨_, ⟨a, ha, rfl⟩, _, ⟨b, hb, rfl⟩, hab, rfl⟩\n    exact ⟨a, ha, b, hb, by omega, by omega⟩",
+      "problem": "The two shift-invariance lemmas have the same 7-line proof (`ext d`, `simp only`, `constructor`, `rintro`, and `omega` side goals). The only difference is `k + ·` versus `· + k`. `k + x = x + k` by commutativity, so one statement follows from the other. Reproving the `ext`, two-directional existential unpacking is unnecessary.",
+      "proposed_change": "Keep the proof of `posDiffFinset_image_add_right`. Replace the body of `posDiffFinset_image_add_left` by a rewrite with `show T.image (k + ·) = T.image (· + k)` using `congrArg`/`Finset.image_congr` with `add_comm k`, e.g. `have : (fun x ↦ k + x) = fun x ↦ x + k := funext (add_comm k); simp only [this]; exact posDiffFinset_image_add_right T k`. The right lemma would have to be stated first. Alternatively, prove one general lemma for a map `f` with `f x - f y = x - y` and `f x < f y ↔ x < y`.",
+      "benefit": "The existential unpacking and `omega` side goals are stated once, so the two simp lemmas cannot drift apart. The file also gets shorter.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/Additive/DifferenceTriangleSet/Basic.lean",
+          "declaration": "posDiffFinset_image_add_right",
+          "excerpt": "exact ⟨a + k, ⟨a, ha, rfl⟩, b + k, ⟨b, hb, rfl⟩, by omega, by omega⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/Additive/DifferenceTriangleSet/Basic.lean",
+          "declaration": "posDiffFinset_image_add_left",
+          "excerpt": "exact ⟨k + a, ⟨a, ha, rfl⟩, k + b, ⟨b, hb, rfl⟩, by omega, by omega⟩"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 27353,
+    "cache_read_input_tokens": 56369,
+    "output_tokens": 5856,
+    "output_tokens_details": {
+      "thinking_tokens": 1370
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 27353
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1325914,
+  "duration_ms": 41704,
+  "turns": 5,
+  "attempts": 1,
+  "judged": "2026-12-07T18:00:11",
+  "unit": "file",
+  "source_sha256": "7a4d0cd4dbb08b888aa2aba20034567cc349e26b644dc52a93f97215eda0390c",
+  "rubric": "repeated-proof-machinery"
+}

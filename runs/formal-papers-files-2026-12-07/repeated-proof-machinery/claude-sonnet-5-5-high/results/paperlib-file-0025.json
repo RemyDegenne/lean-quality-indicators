@@ -1,0 +1,105 @@
+{
+  "id": "paperlib-file-0025",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file and checked candidate duplications: the density/closedness arguments, the H⁻¹·H contraction in the Jacobi identity, the Hessian-entry LocalCkHolder derivation, and the spectral/upper-bound calc. I confirmed Mathlib's Dense.induction and LocalCkHolder.directionalDeriv. I did not run Lean, so the proposed rewrites are untested. In the second finding, the exact index and symmetry bookkeeping would need care. Smaller repetitions (norm of EuclideanSpace.single = 1, htI, the upper-bound calc via le_abs_self, and the b_holder/c_holder duplicates) were judged too short to count under the rubric.",
+  "findings": [
+    {
+      "declaration": "hessianExtMatrix_isSymm / closure_le_of_dense_le / closure_ge_of_dense_ge",
+      "start_line": 765,
+      "end_line": 785,
+      "excerpt": "  have hdense : Dense {z : closure Ω | z.1 ∈ Ω} := dense_open_in_closure Ω\n  have hcl : IsClosed {z : closure Ω | c ≤ f z} := isClosed_le continuous_const hf",
+      "problem": "Three proofs (hessianExtMatrix_isSymm at 748–763, closure_le_of_dense_le at 769–774, closure_ge_of_dense_ge at 780–785) repeat the same argument. Each builds `Dense {z : closure Ω | z.1 ∈ Ω}`, shows the target set is closed, shows the dense set lies inside it, rewrites `hdense.closure_eq` to get membership in the closure, and applies `closure_minimal`. The `le` and `ge` lemmas differ only in which side of the inequality is constant. The symmetry proof carries the same four-step skeleton inline. Mathlib already has `Dense.induction`, which packages this argument.",
+      "proposed_change": "Drop the `hmem`/`closure_minimal` boilerplate and use `Dense.induction`, whose statement is `Dense.induction (hs : Dense s) {P} (mem : ∀ x ∈ s, P x) (isClosed : IsClosed {x | P x}) (x) : P x`. For example, `closure_le_of_dense_le` becomes `(dense_open_in_closure Ω).induction (P := fun z => c ≤ f z) h (isClosed_le continuous_const hf) z₀`. `closure_ge_of_dense_ge` is the same with `isClosed_le hf continuous_const`. `hessianExtMatrix_isSymm` uses `(dense_open_in_closure Ω).induction (P := fun z => hessianExtMatrix u z.1 j i = hessianExtMatrix u z.1 i j) hsub hcl ⟨x, hx⟩`, keeping its existing `hsub` and `hcl`. The two wrapper lemmas can then be inlined or kept as one-liners. Alternatively, state one private lemma `dense_open_induction {P : closure Ω → Prop} (hcl : IsClosed {z | P z}) (h : ∀ z, z.1 ∈ Ω → P z) : ∀ z, P z`, and use it in all three places.",
+      "benefit": "Removes about 20 lines of triplicated topological boilerplate. The remaining mathematical content of each lemma is just the closedness and the interior case, which makes it easier to maintain and to read.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Topology/Closure.lean",
+          "declaration": "Dense.induction",
+          "excerpt": "lemma Dense.induction (hs : Dense s) {P : X → Prop}\n    (mem : ∀ x ∈ s, P x) (isClosed : IsClosed { x | P x }) (x : X) : P x"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/MongeAmpere/Sb/JacobiIdentity.lean",
+          "declaration": "hessianExtMatrix_isSymm",
+          "excerpt": "  exact closure_minimal hsub hcl hmem"
+        }
+      ]
+    },
+    {
+      "declaration": "mongeAmpere_jacobi_identity (hT2 and hT3)",
+      "start_line": 355,
+      "end_line": 410,
+      "excerpt": "          have hjk := congrFun (congrFun hmul_id j) k\n          rw [Matrix.mul_apply] at hjk\n          rw [hjk]",
+      "problem": "`hT2` and `hT3` are two ~25-line calc chains proving the same contraction identity, `∑_{i,j} H⁻¹ i j · D²u(e_·)(DX e_·) = ∑ DX(e_j)_j`. Each expands `D²u(e_a) v = ∑_k v_k H a k` via `hD2_exp`, swaps sums, collapses `∑ H⁻¹ H` to the identity via `hmul_id`, and evaluates `Matrix.one_apply`. `hT2` additionally swaps the index roles using symmetry of `H⁻¹` (`hij`) and `Finset.sum_comm`, which is the only difference from `hT3`. The same nontrivial reasoning is written out twice.",
+      "proposed_change": "Prove one local lemma first, e.g. `hcontract : ∀ V : Fin (m+1) → E, ∑ i, ∑ j, H⁻¹ i j * fderiv ℝ (fderiv ℝ u) x (single j 1) (V i) = ∑ i, V i i`. The proof is the existing `hT3` calc with `fderiv ℝ X x (single i 1)` generalised to `V i`. Then `hT3 := hcontract (fun i => fderiv ℝ X x (single i 1))`. For `hT2`, apply `Finset.sum_comm` and rewrite `H⁻¹ i j = H⁻¹ j i` using `hinv_symm`, which reduces the goal to `hcontract` with the same `V`. This removes the second calc chain. A cleaner alternative is to state the identity as `∑ j, (V j) ⬝ᵥ (H⁻¹ *ᵥ ...)` or `Matrix.trace`-style, so that `hmul_id` is used exactly once.",
+      "benefit": "Cuts roughly 25 duplicated lines. The cancellation `H⁻¹ H = 1` behind the Jacobi identity then appears once, and any change to `hD2_exp` or the index conventions needs only one edit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/MongeAmpere/Sb/JacobiIdentity.lean",
+          "declaration": "mongeAmpere_jacobi_identity (hT3)",
+          "excerpt": "simp_rw [hD2_exp, Finset.mul_sum]\n          rw [Finset.sum_comm]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/MongeAmpere/Sb/JacobiIdentity.lean",
+          "declaration": "mongeAmpere_jacobi_identity (hT2)",
+          "excerpt": "simp_rw [Finset.mul_sum]\n          rw [Finset.sum_comm]"
+        }
+      ]
+    },
+    {
+      "declaration": "localCkHolder_inverseHessian (hH_loc) and exists_localC1Alpha_principalNonDiv3 (hpart)",
+      "start_line": 1078,
+      "end_line": 1089,
+      "excerpt": "    have h1 := ((hu.directionalDeriv hΩ_open (EuclideanSpace.single r 1)).directionalDeriv\n      hΩ_open (EuclideanSpace.single s 1))",
+      "problem": "Two proofs derive the same fact, that the second partial derivative `fderiv ℝ (fderiv ℝ u) x e_r e_s` inherits `LocalCkHolder` from `u` with two fewer derivatives. Both apply `LocalCkHolder.directionalDeriv` twice and prove `‖single‖₊ = 1` twice via `NNReal.coe_inj`/`PiLp.norm_single`. Both then `simp only [..., one_mul/mul_one]`, build `ContDiffOn ℝ 2`, and use `h1.congr` with `Sb.fderiv_partial_eq_sndFDeriv` plus `isSymmSndFDerivAt` to swap the iterated directional derivative for `fderiv (fderiv u)`. This is the block at 1078–1089 and again at 1162–1175, with identical steps and different names (r,s / i,j; hu / hψ_loc).",
+      "proposed_change": "Add a private lemma before `localCkHolder_inverseHessian`: `lemma LocalCkHolder.fderiv_fderiv_single {k} (hΩ : IsOpen Ω) (hu : LocalCkHolder (k+2) α B K u Ω) (r s : Fin (m+1)) : LocalCkHolder k α B K (fun x => fderiv ℝ (fderiv ℝ u) x (single r 1) (single s 1)) Ω`. Its proof is the existing block: it derives `hu2` from `hu.contDiffOn.of_le`, then applies `directionalDeriv` twice, normalises the unit-vector norms, and uses `congr` with `fderiv_partial_eq_sndFDeriv` and symmetry. A single `norm_single_nnnorm` fact removes the four repeated norm sub-proofs. The two uses become `hH_loc r s := (hu.fderiv_fderiv_single hΩ_open r s).congr hΩ_open (fun x hx => by rw [mongeAmpereHessian_apply])`, and `hpart := hψ_loc.fderiv_fderiv_single hΩ.isOpen i j`. The `k=1`, `B=K=1` instance is `hψ_loc : LocalCkHolder 3 α 1 1`, so `k+2 = 3` unifies. The `mongeAmpereHessian_apply` step in the first use only restates the Hessian entry.",
+      "benefit": "The delicate step, going from iterated directional derivatives to the second Fréchet derivative via symmetry on an open set, is written once. A future change to `directionalDeriv` constants or the symmetry API needs one edit. Both call sites shrink to one line each.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/MongeAmpere/Sb/JacobiIdentity.lean",
+          "declaration": "exists_localC1Alpha_principalNonDiv3 (hpart)",
+          "excerpt": "rw [Sb.fderiv_partial_eq_sndFDeriv hΩ.isOpen hψ2 hx i j]\n        exact (hψ2.contDiffAt (hΩ.isOpen.mem_nhds hx)).isSymmSndFDerivAt (by norm_num) |>.eq _ _"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/MongeAmpere/Sb/PartialRegularity.lean",
+          "declaration": "LocalCkHolder.directionalDeriv",
+          "excerpt": "(hf : LocalCkHolder (k + 1) α B K f W) (v : E) :\n    LocalCkHolder k α (‖v‖₊ * B) (‖v‖₊ * K) (fun x ↦ fderiv ℝ f x v) W"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 66269,
+    "cache_read_input_tokens": 243109,
+    "output_tokens": 8201,
+    "output_tokens_details": {
+      "thinking_tokens": 2247
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 66269
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.27201339999999996,
+  "duration_ms": 64620,
+  "turns": 11,
+  "attempts": 1,
+  "judged": "2026-12-07T17:34:02",
+  "unit": "file",
+  "source_sha256": "6e7869bd1e1f11002f583931302a9f103e4cf5d12f2efb76023bb5dc74a1f367",
+  "rubric": "repeated-proof-machinery"
+}
