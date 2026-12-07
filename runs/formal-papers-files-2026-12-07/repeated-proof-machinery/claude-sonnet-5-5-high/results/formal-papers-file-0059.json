@@ -1,0 +1,94 @@
+{
+  "id": "formal-papers-file-0059",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the related definitions (`ipmIterComplexity`, `phaseRotateVec` API in SymbolLevelPrecoding.lean). I looked for nontrivial reasoning repeated across proofs. The weak candidates were the thin wrappers in section 1, the duplicated `hsqrt`/`hn1` snippets in the non-vacuity witness (too short), and the first-component extraction in `algo1CbfSlp_step_le` and `algo1CbfSlp_max_update_le` (routine unfolding). Two candidates remain. The IPM pair is the clearer one. The `slpWit_schur_diag_bound` pattern is repeated three times inside one proof, so it fits the rubric less well. I could not run Lean, so the proposed lemmas and rewrites are untested sketches.",
+  "findings": [
+    {
+      "declaration": "ipmIterComplexity_mono_constraints / ipmIterComplexity_mono_vars",
+      "start_line": 327,
+      "end_line": 365,
+      "excerpt": "exact mul_le_mul_of_nonneg_right\n    (mul_le_mul_of_nonneg_left (add_le_add (add_le_add hmul hrpow) le_rfl) (Real.sqrt_nonneg _))\n    hlog",
+      "problem": "Both theorems unfold `ipmIterComplexity` and run the same argument separately: cast the Nat inequality to ℝ, apply `Real.rpow_le_rpow` with exponent 2.7, show `0 ≤ Real.log (1 / ε)` via `one_le_one_div`, and assemble `√V * (C V² + C^2.7 + V^2.7) * log(1/ε)` with `mul_le_mul` and `add_le_add`. The two proofs do this with different bookkeeping. The `vars` proof also needs a nonnegativity side condition (`hpoly_nn`, with its own `rpow_nonneg` and `positivity` calls) that the `constraints` proof avoids. Any change to Eq. (63), or any later `mono` statement in both variables, would mean editing or duplicating this assembly again.",
+      "proposed_change": "Prove one joint lemma, e.g. `ipmIterComplexity_mono {V₁ V₂ C₁ C₂ : ℕ} (hV : V₁ ≤ V₂) (hC : C₁ ≤ C₂) {ε} (hε0 : 0 < ε) (hε1 : ε ≤ 1) : ipmIterComplexity V₁ C₁ ε ≤ ipmIterComplexity V₂ C₂ ε`. Proof sketch: unfold the definition. Get `√V₁ ≤ √V₂` from `Real.sqrt_le_sqrt`. Get `C₁ * V₁^2 ≤ C₂ * V₂^2` from `mul_le_mul` with nonnegativity of the casts and squares. Get the two `rpow` bounds from `Real.rpow_le_rpow`. Combine them with `add_le_add`. The polynomial's nonnegativity (needed for `mul_le_mul`) follows from `positivity`/`rpow_nonneg`. The log factor is nonnegative by `Real.log_nonneg (one_le_one_div hε0 hε1)`. Then `ipmIterComplexity_mono_constraints := ipmIterComplexity_mono le_rfl hC hε0 hε1` and `ipmIterComplexity_mono_vars := ipmIterComplexity_mono hV le_rfl hε0 hε1`, both under their current hypotheses (`V : ℕ`, `C : ℕ`, `0 < ε ≤ 1`). The two public theorems keep their statements.",
+      "benefit": "The monotonicity argument for Eq. (63) is written once and the two public theorems become one-line corollaries. Future changes to the formula are made in one place. A caller who needs both variables to grow gets a ready-made lemma, instead of chaining the two existing theorems through an intermediate expression.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.18387/Papers/arxiv_2402_18387/SymbolLevelAlgorithm.lean",
+          "declaration": "ipmIterComplexity_mono_vars",
+          "excerpt": "(mul_le_mul hsqrt hpoly hpoly_nn (Real.sqrt_nonneg _)) hlog"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.18387/Papers/arxiv_2402_18387/SymbolLevelAlgorithm.lean",
+          "declaration": "ipmIterComplexity_mono_constraints",
+          "excerpt": "have hlog : 0 ≤ Real.log (1 / ε) := Real.log_nonneg (one_le_one_div hε0 hε1)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.18387/Papers/arxiv_2402_18387/SymbolLevelPrecoding.lean",
+          "declaration": "ipmIterComplexity_def",
+          "excerpt": "Real.sqrt (V : ℝ) *\n      ((C : ℝ) * (V : ℝ) ^ 2 + (C : ℝ) ^ (2.7 : ℝ) + (V : ℝ) ^ (2.7 : ℝ)) * Real.log (1 / ε)"
+        }
+      ]
+    },
+    {
+      "declaration": "slpWit_schur_diag_bound",
+      "start_line": 477,
+      "end_line": 518,
+      "excerpt": "rw [Finset.sum_eq_single k]\n        · rw [schurRankOneMatrix_def]; simp [k.isLt, e]\n        · intro i _ hi\n          have hne : i.1 ≠ k.1 := fun h1 ↦ hi (Fin.ext h1)\n          have hlt : ¬i.1 = n := ne_of_lt i.isLt\n          simp [e, hne, hlt]",
+      "problem": "The same argument that the test vector `e` restricted to `Fin n` is the indicator of `k` appears three times inside this proof. It is in `hcast` for `hmul_k` (lines 480–488), in `hcast` for `hmul_last` (lines 496–504), and in `hsum_e` (lines 512–518). Each copy applies `Finset.sum_eq_single k` and re-derives `i.1 ≠ k.1` and `¬ i.1 = n` for `i ≠ k` before `simp [e, hne, hlt]`. The facts `e i.castSucc = if i = k then 1 else 0` and `e (Fin.last n) = -(star (x k))` are reproved in each place, and `hlast_e` is duplicated verbatim at lines 490 and 506. This is a weaker fit to the rubric, because the repetition is within one proof rather than across two. I could not find a second declaration with the same machinery.",
+      "proposed_change": "State once at the top of the proof (or as a private lemma for the `n+1` test vector) `he_cast : ∀ i : Fin n, e i.castSucc = if i = k then 1 else 0`, using `Fin.ext_iff`, `Fin.val_castSucc` and `i.isLt`, together with `he_last : e (Fin.last n) = -(star (x k))`. Then each of the three sums becomes `simp [he_cast, Finset.sum_ite_eq]`, followed by the existing `schurRankOneMatrix_def` rewrite. `hcast` for `hmul_k` and for `hmul_last`, and `hsum_e`, then each shrink to one or two lines. The mulVec and `dotProduct` splitting via `Fin.sum_univ_castSucc` stays as is.",
+      "benefit": "The proof shrinks by about 25 lines and the indicator structure of `e` is stated once, which makes it easier to see that the lemma is the standard Schur-complement diagonal bound. A change to the definition of `e` would then touch one fact instead of three copies.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.18387/Papers/arxiv_2402_18387/SymbolLevelAlgorithm.lean",
+          "declaration": "slpWit_schur_diag_bound (hmul_k.hcast)",
+          "excerpt": "have hcast : (∑ i : Fin n, schurRankOneMatrix R x k.castSucc i.castSucc * e i.castSucc) =\n          R k k := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.18387/Papers/arxiv_2402_18387/SymbolLevelAlgorithm.lean",
+          "declaration": "slpWit_schur_diag_bound (hmul_last.hcast)",
+          "excerpt": "have hcast : (∑ i : Fin n, schurRankOneMatrix R x (Fin.last n) i.castSucc * e i.castSucc) =\n          star (x k) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.18387/Papers/arxiv_2402_18387/SymbolLevelAlgorithm.lean",
+          "declaration": "slpWit_schur_diag_bound (hsum_e)",
+          "excerpt": "have hsum_e : (∑ i : Fin n, star (e i.castSucc) * (schurRankOneMatrix R x *ᵥ e) i.castSucc) ="
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 46821,
+    "cache_read_input_tokens": 201980,
+    "output_tokens": 7110,
+    "output_tokens_details": {
+      "thinking_tokens": 2599
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 46821
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.20837450000000002,
+  "duration_ms": 47278,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:45:58",
+  "unit": "file",
+  "source_sha256": "15e77885c63a294d5e21fee636da71ce54cc8f13f539a9a26a98c80389d0328b",
+  "rubric": "repeated-proof-machinery"
+}

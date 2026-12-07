@@ -1,0 +1,74 @@
+{
+  "id": "paperlib-file-0029",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the candidate repeated blocks against the target text and the Mathlib EuclideanSpace norm lemmas. The strongest duplication is the completing-the-square exponent bound inside hasSubgaussianMGF_of_memOrlicz_expPowerYoung_two. The ‖x‖≤1 to sum-of-squares≤1 duplication is real but small and weaker. Neither candidate crosses theorem boundaries, so both are close to the rubric's \"short calculation / moving branches\" exclusions. I did not report the sqrt-constant comparisons (4√2 ≤ 6 and 6√8 ≤ 18) or the two inner-product estimates h1/h2 in l2_opNorm_le_two_mul_of_quarter_net, because they are short. I did not report the Luxemburg-norm unfoldings in sections 1 and 2 either, because they run in different directions. I could not compile any of the proposed rewrites.",
+  "findings": [
+    {
+      "declaration": "ProbabilityTheory.hasSubgaussianMGF_of_memOrlicz_expPowerYoung_two",
+      "start_line": 301,
+      "end_line": 312,
+      "excerpt": "      have h0 : 0 ≤ (X ω / K - K * t / 2) ^ 2 := sq_nonneg _\n      have hexpand : (X ω / K - K * t / 2) ^ 2 =\n          (X ω / K) ^ 2 - t * X ω + K ^ 2 * t ^ 2 / 4 := by\n        field_simp [hK_pos.ne']; ring\n      linarith",
+      "problem": "The same completing-the-square argument proves t·X ≤ (X/K)^2 + K²t²/4. It appears twice, with identical `h0`/`hexpand`/`linarith` text. The first copy is in `hint_exp` (integrability of exp(tX)). The second is in the `hpt` of the large-|t|K branch (lines 363-370). The second `hpt` is literally the pointwise bound that `hint_exp` proves inline, but it is re-proved from scratch instead of being shared. The `field_simp; ring` expansion is the only non-trivial step, and it is duplicated.",
+      "proposed_change": "Before `hint_exp`, state once: `have hpt_big : ∀ (t : ℝ) ω, Real.exp (t * X ω) ≤ Real.exp (K ^ 2 * t ^ 2 / 4) * Real.exp ((X ω / K) ^ 2)`. Its proof is: `rw [← Real.exp_add]; refine Real.exp_le_exp.2 ?_`, then `nlinarith [sq_nonneg (X ω / K - K * t / 2)]`, or the existing `hexpand` followed by `linarith`. Then `hint_exp t` becomes `(hexp_sq_int.const_mul _).mono' (measurability) (ae_of_all P fun ω ↦ by rw [Real.norm_of_nonneg (Real.exp_nonneg _)]; exact hpt_big t ω)`. In the large case, `hpt` becomes `hpt_big t`, so the 8-line block at 363-370 is deleted. If the proof is split further, this could be a private lemma `exp_mul_le_exp_sq_div_mul_exp_sq` with hypotheses `K ≠ 0` and `x t : ℝ`.",
+      "benefit": "The only algebraic identity needed for the MGF integrability and the large-t case is proved once. The large-t case then visibly reuses the same bound that gave integrability, and a future change to the constants (such as K²t²/4) touches one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/RandomMatrix/SubgaussianSpectralNorm.lean",
+          "declaration": "ProbabilityTheory.hasSubgaussianMGF_of_memOrlicz_expPowerYoung_two (large-t branch hpt)",
+          "excerpt": "have hpt : ∀ ω, Real.exp (t * X ω) ≤\n          Real.exp (K ^ 2 * t ^ 2 / 4) * Real.exp ((X ω / K) ^ 2) := fun ω ↦ by\n        rw [← Real.exp_add]; refine Real.exp_le_exp.2 ?_"
+        }
+      ]
+    },
+    {
+      "declaration": "ProbabilityTheory.hasSubgaussianMGF_bilinear_of_norm_le_one (private)",
+      "start_line": 525,
+      "end_line": 532,
+      "excerpt": "have hx_sq : ∑ i, x.ofLp i ^ 2 ≤ 1 := by\n      have h1 : ‖x‖ ^ 2 ≤ 1 := by nlinarith [norm_nonneg x]\n      rwa [EuclideanSpace.norm_sq_eq, ← Finset.sum_congr rfl fun i _ ↦ by\n        rw [Real.norm_eq_abs, sq_abs]] at h1",
+      "problem": "The argument ‖x‖ ≤ 1 ⇒ ∑ (x i)^2 ≤ 1 is written out twice, once for x : EuclideanSpace ℝ ι and once for y : EuclideanSpace ℝ κ. Each copy rewrites by `EuclideanSpace.norm_sq_eq` and then converts ‖x i‖^2 to x i ^2 with an ad-hoc `Finset.sum_congr`. Mathlib already has the real version `EuclideanSpace.real_norm_sq_eq`, which gives ∑ (x i)^2 directly, so the manual conversion is unnecessary.",
+      "proposed_change": "Introduce a single local helper before `hc_le`: `have hsq : ∀ {n : Type _} [Fintype n] (z : EuclideanSpace ℝ n), ‖z‖ ≤ 1 → ∑ i, z.ofLp i ^ 2 ≤ 1 := fun z hz ↦ by rw [← EuclideanSpace.real_norm_sq_eq]; nlinarith [norm_nonneg z]`. The `rw` direction may need adjusting because `z i` versus `z.ofLp i` must match syntactically. Then `hx_sq := hsq x hx` and `hy_sq := hsq y hy`. Alternatively, drop the helper and rewrite each copy as `by rw [← EuclideanSpace.real_norm_sq_eq]; nlinarith [norm_nonneg x]`.",
+      "benefit": "The two parallel 4-line blocks collapse into one statement, and the ad-hoc `sum_congr` rewriting disappears in favour of the Mathlib lemma. This is a modest gain, because the duplicated reasoning is short.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Analysis/InnerProductSpace/PiL2.lean",
+          "declaration": "EuclideanSpace.real_norm_sq_eq",
+          "excerpt": "theorem EuclideanSpace.real_norm_sq_eq {n : Type*} [Fintype n] (x : EuclideanSpace ℝ n) :\n    ‖x‖ ^ 2 = ∑ i, (x i) ^ 2"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 30514,
+    "cache_read_input_tokens": 99235,
+    "output_tokens": 4336,
+    "output_tokens_details": {
+      "thinking_tokens": 744
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 30514
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1295845,
+  "duration_ms": 28086,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:35:15",
+  "unit": "file",
+  "source_sha256": "11ba2ae5b803224b041b8da8c65dee94b7d049ab269ac379b139c7260d135387",
+  "rubric": "repeated-proof-machinery"
+}

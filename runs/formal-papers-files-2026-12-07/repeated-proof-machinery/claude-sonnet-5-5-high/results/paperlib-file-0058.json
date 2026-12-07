@@ -1,0 +1,105 @@
+{
+  "id": "paperlib-file-0058",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I looked at the two large heat-multiplier theorems (exists_heat_block_decay_const and exists_heat_sub_id_block_const) and at the final continuity theorems. The repetition I report is in the Gaussian multiplier proofs and in the two branches of isContOnTorusBesov_heat_Ioc. I did not check the exact signatures of the imported API (norm_sq_add_smul_basisFun, the hAnn hypothesis shape), so the proposed helper lemmas are sketches that have not been compiled. Other near-repetitions I judged too small or too routine to report: the two nlinarith bound chains, the hpoint assembly, and the ⟨⟨…⟩, torusBesovNorm_le_of_bound hpoint⟩ closers.",
+  "findings": [
+    {
+      "declaration": "exists_heat_block_decay_const / exists_heat_sub_id_block_const (Gaussian line-derivative computation inside the hAnn hypotheses)",
+      "start_line": 138,
+      "end_line": 165,
+      "excerpt": "have hgd1 : ∀ r : ℝ, HasDerivAt (fun τ : ℝ ↦ g (η + τ • b i))",
+      "problem": "The same calculus argument is written out twice. It shows that t ↦ exp(-4π² s ‖η + t•e_i‖²) has first derivative (-8π² s (η_i + r))·exp(…). It then shows that the derivative function has derivative (-8π² s + (8π² s η_i)²)·exp(-4π² s‖η‖²) at 0. This is about 30 lines each time. The steps are the same in both copies: rewrite with norm_sq_add_smul_basisFun, build the quadratic HasDerivAt with const_mul/add/hasDerivAt_pow, apply .exp, then hderiv1, hf1 and fun_mul. The second copy (lines 333–366) only adds sub_const 1 and the helper e plus hed1 to undo the shift. Any fix to this derivative algebra must be made in two places.",
+      "proposed_change": "Add a private lemma before the first theorem, e.g. `gaussian_line_hasDerivAt (s : ℝ) (η : EuclideanSpace ℝ (Fin 2)) (i : Fin 2) (r : ℝ) : HasDerivAt (fun τ : ℝ ↦ Real.exp (-4 * Real.pi ^ 2 * s * ‖η + τ • EuclideanSpace.basisFun (Fin 2) ℝ i‖ ^ 2)) ((-8 * Real.pi ^ 2 * s * (η.ofLp i + r)) * Real.exp (-4 * Real.pi ^ 2 * s * ‖η + r • EuclideanSpace.basisFun (Fin 2) ℝ i‖ ^ 2)) r`. The proof is lines 140–153 (the hrew' rewriting, hlin, then hlin.exp.congr_deriv). Add a second lemma, `gaussian_line_second_hasDerivAt`, stating that `deriv` of that function has derivative (-8π² s + (8π² s η_i)²)·exp(-4π² s‖η‖²) at 0; its proof is lines 154–165. In the first theorem, instantiate both lemmas with g = the Gaussian. In the second theorem, g = Gaussian − 1, so `deriv_sub_const`/`HasDerivAt.sub_const` transfers the first derivative. For the second derivative, `deriv (fun τ ↦ f τ - 1) = deriv f`, which removes hed1, hsub and the auxiliary `e`. The ‖η‖, |η_i| ≤ 4 and exp-bound estimates that follow stay in each theorem because their constants differ.",
+      "benefit": "About 60 lines of calculus bookkeeping become two reusable lemmas, and the second theorem no longer needs the `e` and `hed1` workaround. A change to the Gaussian derivative formulas is made once, and each theorem's own bounds are no longer interleaved with the HasDerivAt plumbing.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/SingularSPDE/PamHeatKernel.lean",
+          "declaration": "exists_heat_sub_id_block_const",
+          "excerpt": "have hgd1 : ∀ r : ℝ, HasDerivAt (fun τ : ℝ ↦ g (η + τ • b i))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/SingularSPDE/PamHeatKernel.lean",
+          "declaration": "exists_heat_sub_id_block_const",
+          "excerpt": "exact (hf1.fun_mul hed1).congr_deriv (by simp only [zero_smul, add_zero]; ring)"
+        }
+      ]
+    },
+    {
+      "declaration": "exists_heat_block_decay_const / exists_heat_sub_id_block_const (hrew: rescaled heat multiplier equals exp(-4π²‖k‖²t))",
+      "start_line": 94,
+      "end_line": 105,
+      "excerpt": "have hsc : s * ‖((2 : ℝ) ^ (-j)) • torusFreqVec k‖ ^ 2 = ‖torusFreqVec k‖ ^ 2 * t := by",
+      "problem": "The identity s‖2^{-j}•ξ‖² = ‖ξ‖² t with s = 2^{2j}t, and the resulting exp(-4π² s ‖2^{-j}•ξ‖²) = exp(-4π²‖ξ‖²t), is proved twice. The proof uses norm_smul, mul_pow, and the zpow exponent arithmetic 2*j + -j*2 = 0 via zpow_natCast/zpow_mul/zpow_add₀. The line-299 version repeats it character for character, including the `hexp` linear_combination step. Both hrew statements also repeat the Finset.sum_congr/torusLPBlock_def/torusHeatSemigroup_val scaffold, apart from a `- 1` and a `push_cast` in the second.",
+      "proposed_change": "Factor out a private lemma such as `heat_rescaled_exponent (j : ℤ) (t : ℝ) (v : EuclideanSpace ℝ (Fin 2)) : -4 * Real.pi ^ 2 * ((2 : ℝ) ^ (2 * j) * t) * ‖((2 : ℝ) ^ (-j)) • v‖ ^ 2 = -4 * Real.pi ^ 2 * ‖v‖ ^ 2 * t`. Its proof is lines 94–104 (norm_smul, h1, linear_combination). Each theorem then does `simp only [...]; rw [heat_rescaled_exponent]` in its hrew, followed by `ring` or `push_cast; ring`. Optionally, state a pointwise lemma `Real.exp (-4π² s‖2^{-j}•v‖²) = Real.exp(-4π²‖v‖² t)` and reuse it in both.",
+      "benefit": "The scaling computation, which is the mathematical core of passing from the frequency cube at level j to the unit-scale annulus multiplier, is stated and proved once. The two main theorems read as: write the multiplier, apply the cutoff lemma, bound it. About 20 duplicated lines are removed.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/SingularSPDE/PamHeatKernel.lean",
+          "declaration": "exists_heat_sub_id_block_const",
+          "excerpt": "show 2 * j + -j * ((2 : ℕ) : ℤ) = 0 by omega, zpow_zero]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/SingularSPDE/PamHeatKernel.lean",
+          "declaration": "exists_heat_sub_id_block_const",
+          "excerpt": "linear_combination (-4 * Real.pi ^ 2) * hsc"
+        }
+      ]
+    },
+    {
+      "declaration": "isContOnTorusBesov_heat_Ioc",
+      "start_line": 986,
+      "end_line": 1030,
+      "excerpt": "rcases le_total t₀ t with hle | hle",
+      "problem": "The two branches t₀ ≤ t and t ≤ t₀ prove the same estimate with the roles of t and t₀ swapped. Each one rewrites the difference as a heat semigroup at time (min − η) applied to (e^{|t−t₀|Δ} v − v), with v = e^{ηΔ}u. Each then calls hSub with θ = 1/2, transports the regularity with heq, applies hSelf, and runs the same three-step calc ending in `Cself * Csub * |t - t₀| ^ (1/2) * ‖e^{ηΔ}u‖`. The differences are only the sign (torusBesovNorm_neg), the order of the arguments, and abs_of_nonneg versus abs_of_nonpos. About 20 lines are duplicated, including the non-trivial semigroup-composition rewrite.",
+      "proposed_change": "Prove a private lemma: for `0 < η`, `η ≤ a`, `a ≤ b` and `v = torusHeatSemigroup η u ∈ C^{β+γ+1}`, `torusBesovNorm χ ϱ (β+γ) (torusHeatSemigroup b u - torusHeatSemigroup a u) ≤ Cself * Csub * (b - a) ^ (1/2 : ℝ) * torusBesovNorm χ ϱ (β+γ+1) (torusHeatSemigroup η u)`. The proof is the first branch (lines 987–1006) with t₀ := a, t := b. In the main proof, case t₀ ≤ t applies it with (a, b) = (t₀, t). Case t ≤ t₀ applies it with (a, b) = (t, t₀) and uses `← neg_sub` and `torusBesovNorm_neg`, followed by `abs_sub_comm`. The lemma can take hSub/hSelf and their constants as arguments or be stated with the constants `exists_heat_sub_id_besov_const`/`exists_heat_self_bound_const` obtained inside.",
+      "benefit": "The symmetric case becomes a three-line reduction instead of a second 20-line copy of the argument. The `rw [hrew]` and `ring_nf` boilerplate of the second branch disappears. The Lipschitz-type estimate then also exists as a standalone, reusable statement about the heat trajectory.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/SingularSPDE/PamHeatKernel.lean",
+          "declaration": "isContOnTorusBesov_heat_Ioc",
+          "excerpt": "have h2 := hSelf hLP (β + γ) hηt0 h1.1"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/SingularSPDE/PamHeatKernel.lean",
+          "declaration": "isContOnTorusBesov_heat_Ioc",
+          "excerpt": "have h2 := hSelf hLP (β + γ) hηt h1.1"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 52998,
+    "cache_read_input_tokens": 100582,
+    "output_tokens": 5794,
+    "output_tokens_details": {
+      "thinking_tokens": 1070
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 52998
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2005052,
+  "duration_ms": 38605,
+  "turns": 6,
+  "attempts": 1,
+  "judged": "2026-12-07T17:45:10",
+  "unit": "file",
+  "source_sha256": "2667f296b50156332527205ce00a393336160bcce515c06af7a4ed326e602ff2",
+  "rubric": "repeated-proof-machinery"
+}

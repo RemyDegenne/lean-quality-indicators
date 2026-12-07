@@ -1,0 +1,120 @@
+{
+  "id": "paperlib-file-0026",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the CSSCode/Basic.lean definitions of xStabilizerCode, zStabilizerCode, zSyndrome, xSyndrome and the normalizer codes. These are defined through hX/hZ by `generatedBy`, `checkedBy` and `mulVec`, so the X and Z interleaving proofs differ only in which matrix they use. I did not check Matrix.blockDiagonal's index order against `Fin m × Q`. Some Mathlib lemma names in the sketches may need adjusting. Nothing was compiled, so the replacements are untested sketches. I judged the symmetric pairs `toric2D_vecMul_hZ_inl`/`_inr`, `hL`/`hR` in `commutes_toricCode2D`, and the two cases of `toric2D_hZ_submatrix_eq_hX` as repeated but harder to factor cleanly, so I did not report them.",
+  "findings": [
+    {
+      "declaration": "QuantumCoding.CSSCode.zSyndrome_interleave / xSyndrome_interleave / mem_xStabilizerCode_interleave_iff / mem_zStabilizerCode_interleave_iff",
+      "start_line": 250,
+      "end_line": 329,
+      "excerpt": "theorem mem_zStabilizerCode_interleave_iff {Q C_X C_Z : Type*} [Fintype C_Z]",
+      "problem": "Four lemmas repeat the same block-diagonal reasoning, once for hX and once for hZ. In each, the sum over the block index collapses via `Finset.sum_eq_single j` to the j-th block. The `mem_*StabilizerCode_interleave_iff` proofs are character-for-character identical except for `interleave_hX_apply` versus `interleave_hZ_apply`. The two syndrome proofs are identical except for `zSyndrome_def` versus `xSyndrome_def`. The `sum_eq_single` boilerplate (`intro j' _ hne; simp [hne]` and `exact absurd (Finset.mem_univ j) hmem`) appears six times in this stretch. Any maintenance fix must be applied to both copies of each pair.",
+      "proposed_change": "Prove the block-diagonal facts once for an arbitrary matrix `M : Matrix A Q (ZMod 2)`, using the shape `Matrix.of fun (j₁, a) (j₂, q) ↦ if j₁ = j₂ then M a q else 0` (call it `blockMat m M`; `interleave` would use it for hX and hZ, and `interleave_hX_apply` would stay `rfl`). Two private lemmas suffice.\n1. `blockMat_mulVec_apply (e : Fin m × Q → ZMod 2) (j) (a) : (blockMat m M *ᵥ e) (j, a) = (M *ᵥ fun q ↦ e (j, q)) a`.\n2. `blockMat_vecMul_apply (c : Fin m × A → ZMod 2) (j) (q) : (c ᵥ* blockMat m M) (j, q) = ((fun a ↦ c (j, a)) ᵥ* M) q`.\nBoth are proved once with `Fintype.sum_prod_type` and `Finset.sum_eq_single j`. Then derive a single `mem_generatedBy_blockMat_iff : v ∈ (blockMat m M).generatedBy ↔ ∀ j, (fun q ↦ v (j, q)) ∈ M.generatedBy`. The forward direction takes the witness `fun a ↦ c (j, a)`; the backward direction uses `choose` and the witness `fun p ↦ a p.1 p.2`. `mem_xStabilizerCode_interleave_iff` and `mem_zStabilizerCode_interleave_iff` become one-line `simpa [xStabilizerCode_def]` or `zStabilizerCode_def` applications of that lemma. `zSyndrome_interleave` and `xSyndrome_interleave` become `blockMat_mulVec_apply` after `zSyndrome_def` / `xSyndrome_def`, for example `by simp only [zSyndrome_def]; exact blockMat_mulVec_apply ..`. Under the same hypotheses (`[Fintype Q]` for the syndromes, `[Fintype C_X]` or `[Fintype C_Z]` for the codes) each statement is unchanged.",
+      "benefit": "Roughly 50 lines of near-duplicate proof collapse into two matrix-level lemmas plus short wrappers. The X/Z symmetry is stated once, and a future change to the interleaving, such as a different index order, touches one proof. The matrix-level lemmas can also shorten `Commutes.interleave`, which repeats the same `sum_eq_single` collapse.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "QuantumCoding.CSSCode.mem_xStabilizerCode_interleave_iff",
+          "excerpt": "simp only [Matrix.vecMul, dotProduct, interleave_hX_apply, Fintype.sum_prod_type]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "QuantumCoding.CSSCode.mem_zStabilizerCode_interleave_iff",
+          "excerpt": "simp only [Matrix.vecMul, dotProduct, interleave_hZ_apply, Fintype.sum_prod_type]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/Basic.lean",
+          "declaration": "QuantumCoding.CSSCode.xStabilizerCode",
+          "excerpt": "C.hX.generatedBy"
+        }
+      ]
+    },
+    {
+      "declaration": "QuantumCoding.CSSCode.interleaveZNormalizerEquiv / interleaveXNormalizerEquiv / mem_*NormalizerCode_interleave_iff / logicalDim_interleave",
+      "start_line": 331,
+      "end_line": 397,
+      "excerpt": "private noncomputable def interleaveXNormalizerEquiv {Q C_X C_Z : Type*} [Fintype Q]",
+      "problem": "The Z and X normalizer equivalences are identical constructions: same `toFun`, `invFun`, `left_inv`, `right_inv`, `map_add'` and `map_smul'`. The `mem_*NormalizerCode_interleave_iff` lemmas are also identical. In `logicalDim_interleave`, the `hfinZ`/`hfinX` blocks are repeated, as are the `hleX`/`hleZ`, `hrankX`/`hrankZ` blocks. Each block applies the same argument to hX and hZ: finrank of `checkedBy` is `m` times that of the base code, and subtracting gives `rank (interleave M) = m * rank M`. Only the names differ.",
+      "proposed_change": "Reuse the generic `blockMat m M` from the previous finding and state the argument once for `M : Matrix A Q (ZMod 2)` (with `Fintype A`, `Fintype Q`).\n1. `mem_checkedBy_blockMat_iff : v ∈ (blockMat m M).checkedBy ↔ ∀ j, (fun q ↦ v (j, q)) ∈ M.checkedBy`.\n2. A single `blockMatCheckedByEquiv : (blockMat m M).checkedBy ≃ₗ[ZMod 2] (Fin m → M.checkedBy)`.\n3. `rank_blockMat : (blockMat m M).rank = m * M.rank`, proved from `Matrix.finrank_checkedBy`, `Module.finrank_pi_fintype` and the `omega` argument currently written out for each of hX and hZ.\n`logicalDim_interleave` then reduces to `rw [logicalDim_def, logicalDim_def, Fintype.card_prod, Fintype.card_fin, rank_blockMat, rank_blockMat, Nat.mul_sub_left_distrib, Nat.mul_sub_left_distrib]`. The two private equivs and iff-lemmas are replaced by the generic ones, and the `zNormalizerCode`/`xNormalizerCode` statements follow via `zNormalizerCode_def` / `xNormalizerCode_def`.",
+      "benefit": "About 60 lines of mirrored X/Z proof become one generic rank statement for the interleaved matrix. The rank fact is useful on its own, and `logicalDim_interleave` becomes a short rewrite. Correctness no longer rests on keeping two copies in sync.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "QuantumCoding.CSSCode.interleaveZNormalizerEquiv",
+          "excerpt": "toFun v j := ⟨fun q ↦ v.1 (j, q), (mem_zNormalizerCode_interleave_iff C m v.1).mp v.2 j⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "QuantumCoding.CSSCode.logicalDim_interleave",
+          "excerpt": "have hrankZ : (C.interleave m).hZ.rank = m * C.hZ.rank := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/Basic.lean",
+          "declaration": "QuantumCoding.CSSCode.zNormalizerCode",
+          "excerpt": "C.hX.checkedBy"
+        }
+      ]
+    },
+    {
+      "declaration": "QuantumCoding.CSSCode.zDistENat_toricCode2D (the two `hslice`/`hconst` branches)",
+      "start_line": 878,
+      "end_line": 921,
+      "excerpt": "refine eq_zero_of_add_sub_one_eq_zero _ fun x ↦ ?_",
+      "problem": "The two branches of the lower-bound case split carry out the same argument. Sum the vertex syndrome `hX *ᵥ v = 0` over one coordinate line. The four-term sum splits into a pair of edge terms that cancel by `sum_zmod_add_sub_one` and a pair that gives `S i + S (i-1) = 0`. Then `eq_zero_of_add_sub_one_eq_zero` shows the line sum is constant, and the constant is nonzero by `h0`/`h1`. The branch for `.inl` (fix x, sum over y) and the branch for `.inr` (fix y, sum over x) differ only by swapping roles and reassociating. The `hsum0` derivation, the `hvert`/`hhoriz` cancellation and the `hconst` conclusion are written twice, and then `card_slices_le_hammingNorm` is applied twice.",
+      "proposed_change": "Add a private lemma that isolates the cancellation step: `lemma sum_line_step {q} [NeZero q] (a a' c : ZMod q → ZMod 2) (h : ∑ i, (a i + a' i + c i + c (i - 1)) = 0) : (∑ i, a i) + (∑ i, a' i) = 0`. Its proof is `Finset.sum_add_distrib` plus `sum_zmod_add_sub_one c`. Then prove `eq_zero_of_add_sub_one_eq_zero` once on a line sum `S`. In the `.inl` case use `a i = v (.inl (x, i))`, `a' i = v (.inl (x-1, i))` and `c i = v (.inr (x, i))`. In the `.inr` case use `a i = v (.inr (i, y))`, `a' i = v (.inr (i, y-1))` and `c i = v (.inl (i, y))`, with the `add_comm`/`add_assoc` reordering done by `ring`-style rewriting in `ZMod 2`. Each `hconst` block then shrinks to `hsum0` (from `toric2D_hX_mulVec_apply`) followed by one `sum_line_step` call.",
+      "benefit": "The topological core of the argument, that a cycle's line sum is invariant, is stated once. The 150-line distance proof becomes shorter and its two symmetric halves are visibly instances of one lemma.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "QuantumCoding.CSSCode.zDistENat_toricCode2D",
+          "excerpt": "rw [← add_assoc, hhoriz, zero_add] at hsum0"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "QuantumCoding.CSSCode.zDistENat_toricCode2D",
+          "excerpt": "rw [hvert, add_zero] at hsum0"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/Coding/CSSCode/ToricCode.lean",
+          "declaration": "sum_zmod_add_sub_one",
+          "excerpt": "rw [Finset.sum_add_distrib, sum_zmod_sub_one, zmod2_add_self]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 33609,
+    "cache_read_input_tokens": 73287,
+    "output_tokens": 10494,
+    "output_tokens_details": {
+      "thinking_tokens": 4991
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 33609
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1963032,
+  "duration_ms": 69957,
+  "turns": 4,
+  "attempts": 1,
+  "judged": "2026-12-07T17:34:46",
+  "unit": "file",
+  "source_sha256": "c83341974395e1ba522b68e16ed796da71da03afa6d65c76978c22389c470df2",
+  "rubric": "repeated-proof-machinery"
+}

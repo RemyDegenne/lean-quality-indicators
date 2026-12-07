@@ -1,0 +1,120 @@
+{
+  "id": "paperlib-file-0089",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and looked for repeated nontrivial reasoning. Cutoff-restriction lemmas, IBP lemmas, the indicator/extend-by-zero lemmas and the weak PDE assembly were all checked. I did not report the four `setIntegral_indicator hmeas, inter_eq_right.mpr hsub` rewrites. Each is a one-line rewrite and the surrounding pointwise cases differ. I did not report the `hi1`/`hi2` integrability blocks shared by `integral_ibp_w1p0_bilin` and `integral_ibp_w1p0_sq`, which are smaller. I confirmed that Mathlib has `fderiv_of_notMem_tsupport` (Mathlib/Analysis/Calculus/FDeriv/Const.lean:372). I did not find an existing `Lp`-multiplier constructor that would replace the `mkContinuous` blocks. I could not compile any proposed replacement, so the lemma statements and proof sketches are untested.",
+  "findings": [
+    {
+      "declaration": "memLp_lpInnerGrad / memLp_cutoffForcing / cutoff_weak_pde_forcing_diff (bounded-multiplier MemLp arguments)",
+      "start_line": 850,
+      "end_line": 892,
+      "excerpt": "MemLp.of_le (hg_mem.const_mul M)\n      (hψ.continuous.aestronglyMeasurable.mul hg_mem.aestronglyMeasurable)",
+      "problem": "The same MemLp argument is rebuilt by hand at least seven times. The argument takes a function in L² on Ω ⊓ B, multiplies it by a fixed continuous scalar function (or pairs it with ∇ψ), and bounds the result by M times the original. Each copy repeats `MemLp.of_le`, the measurability proof, the `ae_restrict_mem` step, the `Real.norm_eq_abs`/`abs_mul`/`abs_of_nonneg` rewrites, `abs_real_inner_le_norm` and `mul_le_mul_of_nonneg_*`. The copies are `ht1`, `ht2`, `ht3` in `memLp_cutoffForcing`, the body of `memLp_lpInnerGrad` (which is the same argument as `ht2`), `hψg_mem`, `hgwψ_mem`, `hguψ_mem` and `huΔ_mem` in `cutoff_weak_pde_forcing_diff`. `ht1` and `hψg_mem` are literally the same term. `ht3` and `huΔ_mem` differ only by `mul_comm`. `memLp_lpMul` and `memLp_lpSmulVec` (lines 269 and 490) use the same pattern again.",
+      "proposed_change": "Add two private lemmas near `memLp_lpMul`, stated for an arbitrary measure `ν` so they work with `volume.restrict (Ω ⊓ B)`.\n1. `memLp_mul_of_ae_abs_le {ν} {φ f : E → ℝ} (hf : MemLp f 2 ν) (hφ : AEStronglyMeasurable φ ν) {M} (hM : 0 ≤ M) (hb : ∀ᵐ x ∂ν, |φ x| ≤ M) : MemLp (fun x ↦ φ x * f x) 2 ν`. Proof: `MemLp.of_le (hf.const_mul M) (hφ.mul hf.aestronglyMeasurable)` plus `hb.mono` with `abs_mul` and `mul_le_mul_of_nonneg_right`.\n2. `memLp_inner_gradient_of_ae_norm_le {ν} {v : E → E} (hv : MemLp v 2 ν) (hg : AEStronglyMeasurable (∇ ψ) ν) {M} (hb : ∀ᵐ x ∂ν, ‖∇ ψ x‖ ≤ M) : MemLp (fun x ↦ ⟪∇ ψ x, v x⟫_ℝ) 2 ν`. Proof: `MemLp.of_le (hv.const_smul M)` with `abs_real_inner_le_norm`.\nThen rewrite the uses.\n- `ht1`/`hψg_mem` become `memLp_mul_of_ae_abs_le hg_mem hψ.continuous.aestronglyMeasurable hM (hmem.mono fun x hx ↦ hψM x (hsub hx))`.\n- `ht3` and `huΔ_mem` use the same lemma with `Δ ψ` and `hΔM`, up to commuting the factors.\n- `ht2` becomes `(memLp_inner_gradient_of_ae_norm_le hgu_mem ..).const_mul 2`.\n- `hgwψ_mem` and `hguψ_mem` use the second lemma directly after `real_inner_comm`, or after swapping the order of the inner product in the lemma statement.\n- `memLp_lpInnerGrad` becomes a one-line wrapper (or is deleted, with `lpInnerGradL` calling the lemma).\nBoth lemmas need only `MeasureTheory` and the existing imports.",
+      "benefit": "This removes roughly 80 lines of duplicated norm-chasing rewrites. A reader sees only the bounds (`hψM`, `hgradM`, `hΔM`) that matter for each term. A future change, such as a different exponent or a different bound, needs one edit instead of seven.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "cutoff_weak_pde_forcing_diff (hψg_mem)",
+          "excerpt": "MemLp.of_le ((Lp.memLp g).mono_measure hle |>.const_mul M)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "memLp_lpInnerGrad",
+          "excerpt": "refine MemLp.of_le ((Lp.memLp v).const_smul (2 * M))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "cutoff_weak_pde_forcing_diff (hguψ_mem)",
+          "excerpt": "MemLp.of_le (hgu_mem.const_smul M)"
+        }
+      ]
+    },
+    {
+      "declaration": "lpMulL / lpSmulVecL / lpInnerGradL (hand-built bounded `Lp` multiplier operators)",
+      "start_line": 914,
+      "end_line": 948,
+      "excerpt": "LinearMap.mkContinuous\n    { toFun := fun v ↦ (memLp_lpInnerGrad hψ hM hgradM v).toLp _",
+      "problem": "Three operators are built by copying the same construction. Each takes `toFun := (memLp_… f).toLp _`. `map_add'` is proved by a `filter_upwards` over five `coeFn_toLp`/`Lp.coeFn_add` facts. `map_smul'` is proved by a `filter_upwards` over four such facts. The norm bound goes through `Lp.norm_le_norm_of_ae_le`, `Lp.coeFn_smul M f`, `ae_restrict_mem`, `norm_smul` and a final `simpa` with `LinearMap.coe_mk`. Only the pointwise algebra differs: `smul_add`, `add_smul` and `inner_add_right`/`mul_add`. The three copies are at lines 280-310, 499-531 and 914-948. They are the largest repeated blocks in the file and any fix has to be applied three times.",
+      "proposed_change": "Add one private constructor, for example `lpMapOfPointwise {ν : Measure E} {G H} (T : Lp G 2 ν → E → H) (hT : ∀ f, MemLp (T f) 2 ν) (hadd : ∀ f g, T (f+g) =ᵐ[ν] T f + T g) (hsmul : ∀ (c : ℝ) f, T (c • f) =ᵐ[ν] c • T f) {M} (hM : 0 ≤ M) (hb : ∀ f, ∀ᵐ x ∂ν, ‖T f x‖ ≤ M * ‖f x‖) : Lp G 2 ν →L[ℝ] Lp H 2 ν`.\nProof sketch:\n- Take `LinearMap.mkContinuous` of the map `f ↦ (hT f).toLp _`.\n- Use `Lp.ext` with `coeFn_toLp` and `Lp.coeFn_add`/`Lp.coeFn_smul` once, to turn `hadd` and `hsmul` into linearity.\n- Prove the norm bound once from `hb`, via `Lp.norm_le_norm_of_ae_le`.\nAlso state `coeFn_lpMapOfPointwise : ⇑(lpMapOfPointwise …) f =ᵐ[ν] T f` once.\nThen:\n- `lpMulL` is the instance `T f = fun x ↦ φ x • f x`, with `hadd` from `smul_add` and `hsmul` from `smul_comm`. Its bound `|φ x| ≤ M` gives `‖φ x • f x‖ ≤ M * ‖f x‖`.\n- `lpSmulVecL` uses `T f = fun x ↦ f x • vec x`, with `add_smul` and `mul_smul`.\n- `lpInnerGradL` uses `T v = fun x ↦ 2 * ⟪∇ψ x, v x⟫`, with `inner_add_right` and `real_inner_smul_right`.\nThe existing `coeFn_lpMulL_ae`, `coeFn_lpSmulVecL_ae` and `coeFn_lpInnerGradL_ae` become the generic coeFn lemma specialised to each operator. The public API (`lpMulL`, `norm_lpMulL_le`) is unchanged, because `norm_lpMulL_le` would follow from `mkContinuous_norm_le`.",
+      "benefit": "This replaces about 100 lines of near-identical `filter_upwards`/`rw` chains with one reviewed construction and three short pointwise instances. It makes the shared structure clear. It also removes the risk that a fix in one copy is missed in the others.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "lpMulL",
+          "excerpt": "map_add' := fun f g ↦ Lp.ext (by\n        filter_upwards [MemLp.coeFn_toLp (memLp_lpMul Ω φ hφm hM hφM (f + g)),"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "lpSmulVecL",
+          "excerpt": "map_add' := fun f g ↦ Lp.ext (by\n        filter_upwards [MemLp.coeFn_toLp (memLp_lpSmulVec Ω vec hvm hM hvM (f + g)),"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "lpInnerGradL",
+          "excerpt": "simpa only [LinearMap.coe_mk, AddHom.coe_mk, norm_smul, Real.norm_eq_abs,\n        abs_of_nonneg (by positivity : (0 : ℝ) ≤ 2 * M)] using hle'"
+        }
+      ]
+    },
+    {
+      "declaration": "testFunction_ibp_bilin (vanishing of `∇` off `tsupport`, proved three times)",
+      "start_line": 632,
+      "end_line": 667,
+      "excerpt": "rw [_root_.gradient, hev.fderiv_eq]; simp",
+      "problem": "The proof that `∇ f x = 0` for `x ∉ tsupport f` is written out three times within `testFunction_ibp_bilin`. Each copy builds the open neighbourhood `(tsupport f)ᶜ ∈ 𝓝 x`, shows `f =ᶠ[𝓝 x] 0` via `image_eq_zero_of_notMem_tsupport`, and rewrites with `hev.fderiv_eq`. The copies are `h3` for `φ`, `h4` for `χ`, and `hgrad0` for `Φ`. Mathlib already has the underlying fact, `fderiv_of_notMem_tsupport`, so none of the neighbourhood argument is needed.",
+      "proposed_change": "Prove one local fact at the start of the proof, or as a small private lemma: `have hgrad_zero : ∀ f : E → ℝ, ∀ x, x ∉ tsupport f → ∇ f x = 0 := fun f x hx ↦ by rw [_root_.gradient, fderiv_of_notMem_tsupport _ hx]; simp`. It may need an explicit type ascription for `ℝ`. Here `hx` is the membership hypothesis and `fderiv_of_notMem_tsupport` is applied to the scalar-valued `f`.\nThen the uses become short.\n- `h3 := hgrad_zero _ x fun h ↦ hx (φ.tsupport_subset h)`.\n- `h4 := hgrad_zero _ x fun h ↦ hx (χ.tsupport_subset h)`.\n- In `hsupp`, `hgrad0 := hgrad_zero _ x hx0`.\nThe goal's `∇ f x` is `gradient f x` and `∇ (Φ : E → ℝ) x` is the same shape, so the lemma applies directly.",
+      "benefit": "This removes about 20 lines of repeated neighbourhood reasoning inside the longest proof in the file. It also uses the existing Mathlib lemma and makes the three support facts easy to audit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "testFunction_ibp_bilin (h3)",
+          "excerpt": "have h3 : ∇ (φ : E → ℝ) x = 0 := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/PDE/DirichletHeatCutoff.lean",
+          "declaration": "testFunction_ibp_bilin (hgrad0)",
+          "excerpt": "have hgrad0 : ∇ (Φ : E → ℝ) x = 0 := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Analysis/Calculus/FDeriv/Const.lean",
+          "declaration": "fderiv_of_notMem_tsupport",
+          "excerpt": "theorem fderiv_of_notMem_tsupport (h : x ∉ tsupport f) : fderiv 𝕜 f x = 0"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 73171,
+    "cache_read_input_tokens": 280293,
+    "output_tokens": 9621,
+    "output_tokens_details": {
+      "thinking_tokens": 2958
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 73171
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.3071868,
+  "duration_ms": 67568,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:57:51",
+  "unit": "file",
+  "source_sha256": "5cbfd8093ac4d18e375efbee24c976d25a4aa33677995ec825cd3e0033aa62ce",
+  "rubric": "repeated-proof-machinery"
+}

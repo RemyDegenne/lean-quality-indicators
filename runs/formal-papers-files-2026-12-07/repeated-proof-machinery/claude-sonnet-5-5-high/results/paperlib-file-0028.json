@@ -1,0 +1,115 @@
+{
+  "id": "paperlib-file-0028",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the entire file and the Mathlib continuity lemmas for continuous linear maps. I looked for nontrivial proof blocks repeated across declarations or within one declaration: the continuity-via-contDiffOn_zero trick, the slice-derivative arguments in the matrix Lin-constraint section, and the product-rule sums. I did not report the duplicated hBa/hBb branches, the two projCLM constructions, or the small simp/ring calculations, because they are short or only duplicate a branch. The replacement lemma statements and proof sketches have not been compiled. The proposed Mathlib replacements depend on ContinuousOn.clm_apply and ContinuousOn.clm_comp being applicable at the types in the file, which I checked by reading their signatures only.",
+  "findings": [
+    {
+      "declaration": "lagrange_dalembert_iff (hprod_cont, hφ_eta_cont) and ContinuousOn.continuousCoadjointOp",
+      "start_line": 825,
+      "end_line": 838,
+      "excerpt": "rw [← contDiffOn_zero (𝕜 := ℝ)] at hμ' ⊢\n        exact hμ'.clm_apply (contDiffOn_zero.mpr hη.continuous.continuousOn)",
+      "problem": "The same detour is repeated four times (line 274 in ContinuousOn.continuousCoadjointOp, then lines 826, 829 and 837 in lagrange_dalembert_iff). It rewrites `ContinuousOn` as `ContDiffOn ℝ 0` via `contDiffOn_zero`, applies the ContDiff lemma `clm_apply` or `clm_comp`, and rewrites back. Each site also needs `contDiffOn_zero.mpr` to turn the test-curve continuity into ContDiffOn. Mathlib already has the direct statements `ContinuousOn.clm_apply` and `ContinuousOn.clm_comp`, so the detour is unnecessary proof machinery.",
+      "proposed_change": "Use the ContinuousOn lemmas directly:\n- `ContinuousOn.continuousCoadjointOp`: `exact hμ.clm_comp (adCLM.continuous.comp_continuousOn hω)` (the term `(μ x).comp (adCLM (ω x))` unfolds definitionally to `continuousCoadjointOp adCLM (ω x) (μ x)`).\n- `hc1`: `exact hμ'.clm_apply hη.continuous.continuousOn`.\n- `hc2`: `exact hμ_cont.clm_apply hη'_cont.continuousOn`.\n- `hφ_eta_cont`: `exact hφ_cont.clm_apply hη.continuous.continuousOn`.\nAlternatively, the three `clm_apply` uses can be collected into one local lemma stating `ContinuousOn (fun t ↦ ψ t (η t)) s` for a continuous test curve `η`. The `contDiffOn_zero` rewrites then disappear.",
+      "benefit": "The four copies of the `contDiffOn_zero` round trip become one-line applications of standard lemmas. The proofs are shorter and the continuity steps are easier to read. The ContDiff and ContinuousOn conversions are no longer repeated in each proof.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Analysis/Normed/Operator/BoundedLinearMaps.lean",
+          "declaration": "ContinuousOn.clm_apply",
+          "excerpt": "theorem ContinuousOn.clm_apply {f : X → E →L[𝕜] F} {g : X → E}\n    {s : Set X} (hf : ContinuousOn f s) (hg : ContinuousOn g s) :\n    ContinuousOn (fun x ↦ f x (g x)) s"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Analysis/Normed/Operator/BoundedLinearMaps.lean",
+          "declaration": "ContinuousOn.clm_comp",
+          "excerpt": "theorem ContinuousOn.clm_comp {g : X → F →L[𝕜] G} {f : X → E →L[𝕜] F}\n    {s : Set X} (hg : ContinuousOn g s) (hf : ContinuousOn f s) :"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Hamiltonian/EulerPoincare/Basic.lean",
+          "declaration": "ContinuousOn.continuousCoadjointOp",
+          "excerpt": "rw [← contDiffOn_zero (𝕜 := ℝ)] at hω hμ ⊢"
+        }
+      ]
+    },
+    {
+      "declaration": "mixed_partial_comm_at_zero and hasDerivAt_matrix_lin_constraint_of_entry (hg_ε, hg_t)",
+      "start_line": 669,
+      "end_line": 686,
+      "excerpt": "have hcomp : HasDerivAt (fun s ↦ f (ε, s)) (fderiv ℝ f (ε, t) (0, 1)) t :=\n      (hd_all (ε, t)).hasFDerivAt.comp_hasDerivAt t\n        ((hasDerivAt_const t ε).prodMk (hasDerivAt_id t))",
+      "problem": "The same chain-rule argument is rebuilt many times: restrict a function on `ℝ × ℝ` to a coordinate line and read its derivative as `fderiv … (0,1)` or `fderiv … (1,0)`. In mixed_partial_comm_at_zero it appears in `h_s_eq`, `h_ε_eq`, and the two `hcurve` blocks, where `fderiv ℝ f` is sliced instead of `f`. There is also a third `hcurve` block in `h2`, which slices `fderiv ℝ f` along `s` at lines 702–706. The same slicing recurs in `hg_ε` and `hg_t` (lines 720–735) of hasDerivAt_matrix_lin_constraint_of_entry. There it is done by a different route, using `ContDiff.comp` with `prodMk` and then `differentiable.hasDerivAt`. Each copy repeats the `comp_hasDerivAt` with `prodMk (hasDerivAt_const …) (hasDerivAt_id …)` boilerplate and the choice of the basis vectors `(0,1)` and `(1,0)`.",
+      "proposed_change": "Add one private lemma for a function into any normed space `F`:\n`lemma hasDerivAt_slice_snd {f : ℝ × ℝ → F} {x y : ℝ} (hf : DifferentiableAt ℝ f (x, y)) : HasDerivAt (fun s ↦ f (x, s)) (fderiv ℝ f (x, y) (0, 1)) y`\n`lemma hasDerivAt_slice_fst … : HasDerivAt (fun ε ↦ f (ε, y)) (fderiv ℝ f (x, y) (1, 0)) x`\nThe proof is the single `hf.hasFDerivAt.comp_hasDerivAt _ ((hasDerivAt_const _ _).prodMk (hasDerivAt_id _))`, with the factors swapped for the first slice. In mixed_partial_comm_at_zero, `h_s_eq` and `h_ε_eq` become `(hasDerivAt_slice_snd (hd_all _)).deriv` and `(hasDerivAt_slice_fst (hd_all _)).deriv`. The three `hcurve` blocks use the same lemmas with `f := fderiv ℝ f` and `F := (ℝ × ℝ) →L[ℝ] ℝ`. In `hg_ε` and `hg_t` the same lemmas give the derivative after composing with the entry projection, and `HasDerivAt.deriv` identifies it with `matrixEntryDeriv`.",
+      "benefit": "One chain-rule proof replaces five to seven near-identical blocks. This removes the duplicated `prodMk` boilerplate and the risk of mixing up `(1,0)` and `(0,1)`. The two C² lemmas in the matrix section then read as direct uses of a named fact about slices.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Hamiltonian/EulerPoincare/Basic.lean",
+          "declaration": "mixed_partial_comm_at_zero",
+          "excerpt": "(hd_all (0, s)).hasFDerivAt.comp_hasDerivAt 0\n        ((hasDerivAt_id (0 : ℝ)).prodMk (hasDerivAt_const (0 : ℝ) s))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Hamiltonian/EulerPoincare/Basic.lean",
+          "declaration": "mixed_partial_comm_at_zero",
+          "excerpt": "(hf'_diff (0, t)).hasFDerivAt.comp_hasDerivAt 0\n        ((hasDerivAt_id (0 : ℝ)).prodMk (hasDerivAt_const (0 : ℝ) t))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Hamiltonian/EulerPoincare/Basic.lean",
+          "declaration": "hasDerivAt_matrix_lin_constraint_of_entry",
+          "excerpt": "(hg a b).comp (contDiff_const.prodMk contDiff_id)"
+        }
+      ]
+    },
+    {
+      "declaration": "hasDerivAt_matrix_lin_constraint_of_entry (hη_deriv, hω_deriv)",
+      "start_line": 740,
+      "end_line": 753,
+      "excerpt": "refine (HasDerivAt.fun_sum fun k _ ↦ (hinv_t a k).mul (hmixed k b).2).congr_deriv ?_\n    simp only [Matrix.add_apply, Matrix.mul_apply, Finset.sum_add_distrib, δg, g']",
+      "problem": "`hη_deriv` and `hω_deriv` both prove an entrywise product rule for a matrix product `X(s) * Y(s)`. Each unfolds `Matrix.mul_apply`, applies `HasDerivAt.fun_sum` to `HasDerivAt.mul` of the entry derivatives, and then closes the congruence with the same `simp only [Matrix.add_apply, Matrix.mul_apply, Finset.sum_add_distrib, …]`. The only differences are the factors, which are the inverse with its derivative and the mixed-partial entry, and the parameter (`s` versus `ε`). This is a real piece of repeated analytic reasoning, not a routine unfolding.",
+      "proposed_change": "Add a private lemma:\n`lemma hasDerivAt_matrix_mul_entry {X Y : ℝ → Matrix n n ℝ} {X' Y' : Matrix n n ℝ} {t₀ : ℝ} (hX : ∀ i j, HasDerivAt (fun s ↦ X s i j) (X' i j) t₀) (hY : ∀ i j, HasDerivAt (fun s ↦ Y s i j) (Y' i j) t₀) (i j : n) : HasDerivAt (fun s ↦ (X s * Y s) i j) ((X' * Y t₀ + X t₀ * Y') i j) t₀`.\nProof: `simp only [Matrix.mul_apply]`, `HasDerivAt.fun_sum` of `(hX i k).mul (hY k j)`, then `congr_deriv` with `Matrix.add_apply`, `Matrix.mul_apply` and `Finset.sum_add_distrib`. Then `hη_deriv` is the lemma applied to `X := fun s ↦ (g 0 s)⁻¹` using `hinv_t`, and `Y := matrixEntryDeriv (fun ε ↦ g ε ·) 0` using `(hmixed · ·).2`. `hω_deriv` uses `hinv_ε` and `(hmixed · ·).1`. The remaining `let` unfoldings (`δg`, `g'`) stay as they are.",
+      "benefit": "The product-rule bookkeeping is stated and proved once. The main theorem then shows only the mathematically interesting part: which two derivatives are multiplied and the final algebra `halg`. A future change to the matrix-entry derivative conventions has one place to fix.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Hamiltonian/EulerPoincare/Basic.lean",
+          "declaration": "hasDerivAt_matrix_lin_constraint_of_entry",
+          "excerpt": "refine (HasDerivAt.fun_sum fun k _ ↦ (hinv_ε i k).mul (hmixed k j).1).congr_deriv ?_"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Hamiltonian/EulerPoincare/Basic.lean",
+          "declaration": "hasDerivAt_matrix_lin_constraint_of_entry",
+          "excerpt": "simp only [η, Matrix.mul_apply]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 53921,
+    "cache_read_input_tokens": 200822,
+    "output_tokens": 9048,
+    "output_tokens_details": {
+      "thinking_tokens": 2992
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 53921
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.24538469999999998,
+  "duration_ms": 57452,
+  "turns": 10,
+  "attempts": 1,
+  "judged": "2026-12-07T17:35:22",
+  "unit": "file",
+  "source_sha256": "4d4e82ada8b9fb9f4f7d8d36b4b8635ae70f255826260d274d428154ee5b03bf",
+  "rubric": "repeated-proof-machinery"
+}

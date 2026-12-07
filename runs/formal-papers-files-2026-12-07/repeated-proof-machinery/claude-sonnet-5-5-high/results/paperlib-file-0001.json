@@ -1,0 +1,105 @@
+{
+  "id": "paperlib-file-0001",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the repeated-looking blocks against Mathlib and the sibling Diagram.lean. I found three candidates. First, two Finset inductions that reprove `Finsupp.prod_finsetSum_index`. Second, a weight-space span and cardinality identification written out twice. Third, an image-membership unpacking block, with the bot/finrank-zero step, written out twice. I did not report the shorter overlaps, such as the span inductions in `weightFilterLinearMap_of_mem_flaggedWeylWeightSpace` and `torusRowScale_mem_flaggedWeylModule`, or the weight-projection arguments in `iSupIndep_flaggedWeylWeightSpace` and `linearIndependent_diagramMinorProd_iff_forall_weight`. They are structurally similar but differ in substance. I cannot run Lean, so none of the proposed rewrites has been compiled. The second and third findings are modest in size.",
+  "findings": [
+    {
+      "declaration": "FlaggedWeyl.finsuppProd_sum_single / FlaggedWeyl.finsuppProd_diagramRowWeight",
+      "start_line": 182,
+      "end_line": 208,
+      "excerpt": "Finsupp.prod_add_index' (fun _ ↦ pow_zero _) (fun _ _ _ ↦ pow_add _ _ _), ih]",
+      "problem": "Both proofs run the same Finset induction. Each peels one summand off `(∑ …).prod h`, rewrites with `Finsupp.prod_add_index'`, and closes with the induction hypothesis. That is exactly the statement `(∑ i ∈ s, g i).prod h = ∏ i ∈ s, (g i).prod h`. The second proof even nests the first inside a further induction over the outer index. Mathlib already proves the statement as `Finsupp.prod_finsetSum_index`, so the induction scaffolding appears twice here for no reason.",
+      "proposed_change": "Prove the shared fact once by citing `Finsupp.prod_finsetSum_index (h := fun i e ↦ x i ^ e) (fun _ ↦ pow_zero _) (fun _ _ _ ↦ pow_add _ _ _)`, which is stated as `∏ i ∈ s, (g i).prod h = (∑ i ∈ s, g i).prod h`.\n- `finsuppProd_sum_single`: `rw [← Finsupp.prod_finsetSum_index (fun _ ↦ pow_zero _) (fun _ _ _ ↦ pow_add _ _ _)]`, then `Finset.prod_congr rfl` with `Finsupp.prod_single_index (pow_zero _)` and `pow_one`.\n- `finsuppProd_diagramRowWeight`: `rw [diagramRowWeight_eq_sum_single, ← Finsupp.prod_finsetSum_index (fun _ ↦ pow_zero _) (fun _ _ _ ↦ pow_add _ _ _)]`, then `Finset.prod_congr rfl fun j _ ↦ finsuppProd_sum_single x (C j)`.\nBoth `h_zero` and `h_add` hypotheses are the ones already supplied in the file. No new imports are needed, since the Finsupp big-operator API is already in scope through the existing Mathlib imports.",
+      "benefit": "This removes two hand-written inductions (about 20 lines). The reader sees at once that the identity is just multiplicativity of `Finsupp.prod` over a sum, and the fiddly `has`/`hat` bookkeeping disappears.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Algebra/BigOperators/Finsupp/Basic.lean",
+          "declaration": "Finsupp.prod_finsetSum_index",
+          "excerpt": "(∏ i ∈ s, (g i).prod h) = (∑ i ∈ s, g i).prod h"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/FlaggedWeyl/Module.lean",
+          "declaration": "FlaggedWeyl.finsuppProd_diagramRowWeight",
+          "excerpt": "finsuppProd_sum_single, ih]"
+        }
+      ]
+    },
+    {
+      "declaration": "FlaggedWeyl.finrank_flaggedWeylWeightSpace_le_card / FlaggedWeyl.flaggedWeylDualChar_eq_maxPoly_iff",
+      "start_line": 684,
+      "end_line": 689,
+      "excerpt": "Submodule.span K (Set.range fun C : s ↦ diagramMinorProd K D C.1)",
+      "problem": "Both theorems prove that `flaggedWeylWeightSpace K D α` is the span of the range of `diagramMinorProd K D` over the weight-α fibre of the Gale subdiagrams. Each states this as a local `hspan`, proved by `rw [flaggedWeylWeightSpace_def]; congr 1; ext f; simp`. They index the family differently, by the coerced finset `s` in one place and by `{C // C.Le D ∧ diagramRowWeight C = α}` in the other. The second also builds an explicit `Equiv` and `hcard` to relate the two indexings. The same fibre-to-subtype bookkeeping (Le versus membership in `galeSubdiagrams`) is therefore written twice, once implicitly through `simp [s]` and once explicitly.",
+      "proposed_change": "Add two lemmas next to the weight-space definition.\n1. `flaggedWeylWeightSpace_eq_span_range (D α) : flaggedWeylWeightSpace K D α = Submodule.span K (Set.range fun C : {C : GridDiagram n // C.Le D ∧ diagramRowWeight C = α} ↦ diagramMinorProd K D C.1)`. The proof is the existing `hspan` proof.\n2. `card_subtype_le_weight_eq_card_filter (D α) : Fintype.card {C // C.Le D ∧ diagramRowWeight C = α} = ((galeSubdiagrams D).filter fun C ↦ diagramRowWeight C = α).card`. The proof is the existing `e`/`hcard` block.\nThen `finrank_flaggedWeylWeightSpace_le_card` becomes `rw [flaggedWeylWeightSpace_eq_span_range]; exact (finrank_range_le_card _).trans_eq (card_… D α)`. `flaggedWeylDualChar_eq_maxPoly_iff` ends with `rw [linearIndependent_iff_card_eq_finrank_span, Set.finrank, ← flaggedWeylWeightSpace_eq_span_range, card_…, eq_comm]`. Both uses keep their current hypotheses. The same subtype already appears in `linearIndependent_diagramMinorProd_iff_forall_weight`, so no new imports are needed.",
+      "benefit": "The identification of weight space with the span of its fibre, and of the fibre's cardinality, is stated and proved once. Both bounds then read as short applications of standard rank facts. This also removes the `let s`/`let e` scaffolding from `flaggedWeylDualChar_eq_maxPoly_iff`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/FlaggedWeyl/Module.lean",
+          "declaration": "FlaggedWeyl.flaggedWeylDualChar_eq_maxPoly_iff",
+          "excerpt": "diagramMinorProd K D C.1) := by rw [flaggedWeylWeightSpace_def]; congr 1; ext f; simp"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/FlaggedWeyl/Module.lean",
+          "declaration": "FlaggedWeyl.finrank_flaggedWeylWeightSpace_le_card",
+          "excerpt": "rw [flaggedWeylWeightSpace_def]; congr 1; ext f; simp [s]"
+        }
+      ]
+    },
+    {
+      "declaration": "FlaggedWeyl.mem_support_flaggedWeylDualChar_iff / FlaggedWeyl.flaggedWeylDualChar_eq_minPoly_iff",
+      "start_line": 649,
+      "end_line": 653,
+      "excerpt": "obtain ⟨C, hC, hwt⟩ := Finset.mem_image.mp hmem",
+      "problem": "Two proofs repeat the same argument. If no `C` with `C.Le D` has row weight `α`, then `α ∉ (galeSubdiagrams D).image diagramRowWeight`. They convert via `Finset.mem_image` and `mem_galeSubdiagrams_iff`, then apply `flaggedWeylWeightSpace_eq_bot_of_notMem_image`, `finrank_bot` and a cast. The unpacking block `have hα/hnot : α ∉ … := fun hmem ↦ by obtain ⟨C, hC, hwt⟩ := …` is copied almost verbatim at lines 650–652 and 723–725. The step to finrank = 0 is also repeated at lines 653 and 726, and again at line 640 inside `coeff_flaggedWeylDualChar`.",
+      "proposed_change": "Add a lemma `finrank_flaggedWeylWeightSpace_eq_zero_of_not_exists (D α) (h : ¬ ∃ C : GridDiagram n, C.Le D ∧ diagramRowWeight C = α) : Module.finrank K (flaggedWeylWeightSpace K D α) = 0`. Its proof is the existing unpack block followed by `flaggedWeylWeightSpace_eq_bot_of_notMem_image` and `finrank_bot`. Alternatively, state `α ∈ (galeSubdiagrams D).image diagramRowWeight ↔ ∃ C, C.Le D ∧ diagramRowWeight C = α`, and use it in `flaggedWeylWeightSpace_eq_bot_of_notMem_image` as well. Then the first direction of `mem_support_flaggedWeylDualChar_iff` becomes `fun hne ↦ by_contra fun h ↦ hne (by simpa using finrank_…_eq_zero_of_not_exists K D α h)`. The second branch of `flaggedWeylDualChar_eq_minPoly_iff` becomes `simp [finrank_…_eq_zero_of_not_exists K D α hex]`. The hypotheses are unchanged and no new imports are required.",
+      "benefit": "The unpacking of `image`/`galeSubdiagrams` membership happens once, so the later criterion proofs are about dimensions only. This is a small but real maintenance gain if the definition of the active weight set changes.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/FlaggedWeyl/Module.lean",
+          "declaration": "FlaggedWeyl.flaggedWeylDualChar_eq_minPoly_iff",
+          "excerpt": "obtain ⟨C, hC, hwt⟩ := Finset.mem_image.mp hmem\n        exact hex ⟨C, mem_galeSubdiagrams_iff.mp hC, hwt⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/FlaggedWeyl/Module.lean",
+          "declaration": "FlaggedWeyl.mem_support_flaggedWeylDualChar_iff",
+          "excerpt": "exact hnot ⟨C, mem_galeSubdiagrams_iff.mp hC, hwt⟩"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 44326,
+    "cache_read_input_tokens": 148573,
+    "output_tokens": 8612,
+    "output_tokens_details": {
+      "thinking_tokens": 2949
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 44326
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2118123,
+  "duration_ms": 55945,
+  "turns": 11,
+  "attempts": 1,
+  "judged": "2026-12-07T17:24:42",
+  "unit": "file",
+  "source_sha256": "361bb1552d4412431ad1988ecda8ead034cdaa84872890fbfeeb55d19a1dc426",
+  "rubric": "repeated-proof-machinery"
+}

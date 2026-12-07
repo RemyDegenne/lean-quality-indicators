@@ -1,0 +1,115 @@
+{
+  "id": "paperlib-file-0039",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with a close look at the isomorphism-invariance section (lines 685-820) and the path-graph benchmarks (lines 1090-1233). Checked that complAut/complAutMulEquiv live in PaperLib's Frucht.lean and that TauCeti.pathGraphRevIso is a simple reversal automorphism with the simp lemma pathGraphRevIso_apply. I did not look for a Mathlib lemma that already provides the conjugation or the image-transport statements, so a duplicate there is possible. I did not run Lean, so the proposed lemmas are untested. I considered but did not report the repeated blocks inside single proofs (the four coloring blocks in not_isDistinguishable_twoK2Graph_two, the propagation steps in the C5 proof), the isDistinguishingColoring_top_iff / isDeterminingSet_top_iff swap construction, and the two complement-invariance proofs (lines 685-710). Each of those is either within one proof or short.",
+  "findings": [
+    {
+      "declaration": "SimpleGraph.Iso.determiningNumber_eq and SimpleGraph.Iso.costNumber_eq",
+      "start_line": 765,
+      "end_line": 819,
+      "excerpt": "refine ⟨fun ⟨S, hS, hfin, hc⟩ ↦ ⟨e '' S, (e.isDeterminingSet_iff S).mpr hS, hfin.image e,",
+      "problem": "Both proofs contain the same block (lines 767-774 and 811-818). It shows that two sets of cardinalities `{n | ∃ S, P S ∧ S.Finite ∧ S.ncard = n}` agree when `P` and `Q` are related by `Q (e '' S) ↔ P S`. Each proof takes the forward direction through `e '' S`, `hfin.image e` and `Set.ncard_image_of_injective`. Each takes the backward direction through `e.symm '' T`, `Set.image_image` and the same `simpa`. Only the predicate differs. `isLeast_determiningNumber` and `isLeast_costNumber` (lines 245-256 and 391-400) also repeat the `hset` conversion between the finite and non-finite versions of the set, so the pattern recurs a third and fourth time.",
+      "proposed_change": "Add one private lemma, stated for an `e : V ≃ W` and predicates `P : Set V → Prop`, `Q : Set W → Prop`, with `hPQ : ∀ S, Q (e '' S) ↔ P S`: it concludes `{n | ∃ S, P S ∧ S.Finite ∧ S.ncard = n} = {n | ∃ T, Q T ∧ T.Finite ∧ T.ncard = n}`. Proof: `ext n`. For the forward direction use the witness `e '' S` with `(hPQ S).2 hS`, `hfin.image e`, and `Set.ncard_image_of_injective S e.injective`. For the backward direction use `e.symm '' T`, discharging `Q (e '' (e.symm '' T))` by `simpa [Set.image_image] using hT`, together with `Set.ncard_image_of_injective T e.symm.injective`. Then `Iso.determiningNumber_eq` becomes `simp only [determiningNumber_def]; rw [sInf_eq_of_eq …]`, or equivalently `congr 1; exact setCard_eq e.toEquiv _ _ e.isDeterminingSet_iff`. `Iso.costNumber_eq` becomes the same call with `e.isDistinguishingClass_iff`. The cardinality-set statement could also take a `P`-parametrised `Set.Finite` conversion lemma, which would serve the two `isLeast_*` proofs.",
+      "benefit": "The finiteness and cardinality transport argument is proved once. A change to the definitions of `determiningNumber` or `costNumber` then touches one lemma instead of several copies. Each Iso theorem reduces to its predicate-specific invariance lemma, so a reader sees what is actually specific to determining sets versus distinguishing classes.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.Iso.costNumber_eq",
+          "excerpt": "refine ⟨fun ⟨S, hS, hfin, hc⟩ ↦ ⟨e '' S, (e.isDistinguishingClass_iff S).mpr hS, hfin.image e,"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.Iso.determiningNumber_eq",
+          "excerpt": "simpa [Set.image_image] using hT"
+        }
+      ]
+    },
+    {
+      "declaration": "SimpleGraph.Iso.isDistinguishingColoring_iff, SimpleGraph.Iso.isDeterminingSet_iff, SimpleGraph.Iso.isDistinguishingClass_iff",
+      "start_line": 728,
+      "end_line": 806,
+      "excerpt": "· have h1 := h (e.symm.trans (φ.trans e)) fun w ⟨v, hv, hvw⟩ ↦ by",
+      "problem": "All three isomorphism-invariance theorems transport an automorphism by conjugation, `e.symm.trans (φ.trans e)` or `e.trans (ψ.trans e.symm)`. Each then proves that the conjugate being trivial forces the original to be trivial, using `RelIso.ext fun v ↦ e.injective (by simpa using DFunLike.congr_fun h1 (e v))`. The `e` and `e.symm` directions are written out separately each time (lines 731-737, 756-762, 781-806). `Iso.isDistinguishingClass_iff` also proves two mirror-image set-image equalities (`him`, lines 782-790 and 792-804) by hand. Those equalities are the same fact, that conjugation sends `φ '' S` to `e '' (φ '' S)`, used once with `e` and once with `e.symm`.",
+      "proposed_change": "Introduce two private lemmas. (1) For `e : G ≃g H` and `φ : G ≃g G`, `e.symm.trans (φ.trans e) = 1 ↔ φ = 1`. This is stated once, with proof `RelIso.ext` plus injectivity of `e`; the `e.symm` direction is obtained by applying it to `e.symm`. (2) `(e.symm.trans (φ.trans e)) '' (e '' S) = e '' (φ '' S)` for the set-image statement. Prove it with `Set.image_image` and `simp`, or via `Set.image_comp`, since the composite is `e ∘ φ ∘ e.symm ∘ e`. Equivalently, define the conjugation `autCongr : (G ≃g G) ≃* (H ≃g H)`, in the style of the `autCongr` in `PaperLib/Algebra/EvolutionAlgebra/Basic.lean`, and use `map_eq_one_iff` with `MulEquiv.injective`. Then the three theorems state only the pointwise or setwise hypothesis translation: for colorings `c (conj φ v) = c v ↔ …`, for determining sets the fixed-point condition, and for classes `conj φ '' (e '' S) = e '' S ↔ φ '' S = S`. The reverse direction in each theorem follows by applying the same argument to `e.symm`, so the code for the two directions is shared.",
+      "benefit": "The repeated manual two-direction conjugation proofs, including about 25 lines of hand-built set-image equalities, collapse to a short shared lemma plus one-line uses. The `e` versus `e.symm` bookkeeping, which is the error-prone part, appears once. Any further invariance statement, such as for `IsDeterminingSet` variants, would then cost one line.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.Iso.isDistinguishingColoring_iff",
+          "excerpt": "· have h1 := h (e.symm.trans (φ.trans e)) fun w ↦ by simpa using hφ (e.symm w)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.Iso.isDistinguishingClass_iff",
+          "excerpt": "· have him : (e.symm.trans (φ.trans e)) '' (e '' S) = e '' S := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.Iso.isDeterminingSet_iff",
+          "excerpt": "exact RelIso.ext fun v ↦ e.injective (by simpa using DFunLike.congr_fun h1 (e v))"
+        }
+      ]
+    },
+    {
+      "declaration": "SimpleGraph.distinguishingNumber_pathGraph, SimpleGraph.determiningNumber_pathGraph, SimpleGraph.costNumber_pathGraph",
+      "start_line": 1172,
+      "end_line": 1233,
+      "excerpt": "rcases pathGraph_aut_eq_one_or_rev hn φ with rfl | hrev",
+      "problem": "Each of the three path-graph theorems has an upper-bound step that case-splits on `pathGraph_aut_eq_one_or_rev` and then refutes the reversal branch by evaluating at vertex `0`. The refutation repeats the pattern `rw [hrev] at h0; simp [TauCeti.pathGraphRevIso_apply, Fin.val_rev] at h0; omega` (lines 1180-1184, 1200-1203, 1228-1231). Three further blocks re-derive that `pathGraphRevIso n` does not fix vertex `0` (lines 1186-1189, 1208-1212). So the fact that reversal moves `0` to `n-1 ≠ 0` for `n ≥ 2` is re-proved five times. Yet in all three upper bounds the hypothesis already yields `φ ⟨0,_⟩ = ⟨0,_⟩` (directly for the determining set, via the singleton for the class, via the coloring `c` for the distinguishing coloring). The private lemma `pathGraph_aut_eq_id_of_fix_zero` (line ~1096) already gives `φ = 1` from that, so the reversal case split is not needed in the upper bounds.",
+      "proposed_change": "Add a private lemma, say `pathGraphRevIso_zero_val`, stating for `hn : 2 ≤ n` that `(TauCeti.pathGraphRevIso n ⟨0, _⟩).1 = n - 1`, so `(pathGraphRevIso n ⟨0,_⟩).1 ≠ 0`. Proof: `simp [TauCeti.pathGraphRevIso_apply, Fin.val_rev]`. Use it in the two lower bounds and in `pathGraphRevIso n ≠ 1`, which are lines 1186-1189 and 1208-1212. For the three upper bounds, deliver the fixed-vertex fact to `pathGraph_aut_eq_id_of_fix_zero φ (fun _ ↦ …)` directly. In `determiningNumber_pathGraph` this is `hφ ⟨0,_⟩ rfl`. In `costNumber_pathGraph` it comes from `him` and `Set.mem_singleton_iff`, and `pathGraph_aut_eq_one_or_rev` is then needed only in its own proof. In `distinguishingNumber_pathGraph` it follows from `hφ ⟨0,_⟩` by `split_ifs`, since `c` takes value `0` only at `0`.",
+      "benefit": "The reversal-evaluation argument is stated once. Each upper bound shortens to 'the automorphism fixes the base vertex, hence is the identity', which is the intended mathematics. The `n ≥ 2` assumption is also used in a single place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.determiningNumber_pathGraph",
+          "excerpt": "simp [TauCeti.pathGraphRevIso_apply, Fin.val_rev] at h0"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Combinatorics/SimpleGraph/Distinguishing.lean",
+          "declaration": "SimpleGraph.pathGraph_aut_eq_id_of_fix_zero",
+          "excerpt": "(h0 : ∀ hlt : 0 < n, φ ⟨0, hlt⟩ = ⟨0, hlt⟩) : φ = 1"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/TauCeti-d91980bdc255/TauCeti/Combinatorics/SimpleGraph/PathGraph.lean",
+          "declaration": "TauCeti.pathGraphRevIso_apply",
+          "excerpt": "@[simp] theorem pathGraphRevIso_apply {n : ℕ} (i : Fin n) : pathGraphRevIso n i = i.rev := (rfl)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 48376,
+    "cache_read_input_tokens": 186525,
+    "output_tokens": 9352,
+    "output_tokens_details": {
+      "thinking_tokens": 3579
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 48376
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2331325,
+  "duration_ms": 61723,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:39:23",
+  "unit": "file",
+  "source_sha256": "bf673f61a52cfce0f61b92a7aaa43f50758231848809f9e27191b7b24edeee78",
+  "rubric": "repeated-proof-machinery"
+}

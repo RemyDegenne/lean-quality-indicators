@@ -1,0 +1,105 @@
+{
+  "id": "paperlib-file-0078",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the line ranges of the candidate repeats with Read and Grep. Findings 1–3 cover the genuine copy-paste proof blocks. I also saw smaller repeats and left them out: repeated `‖exp(2πI·real)‖=1` rewrites, and the `hsplit_γ`/`hsplit_α` pair. These are short calculations or thin wrappers. The shared lemmas are sketches that I did not compile. In finding 3 the Mathlib lemma `Real.one_le_rpow_of_pos_of_le_one_of_nonpos` exists, but I did not check the `Real.` namespace or the argument elaboration. Findings 1 and 2 are the strongest.",
+  "findings": [
+    {
+      "declaration": "tsum_natAbs_mul_exp_le (duplicating summable_natAbs_mul_exp)",
+      "start_line": 97,
+      "end_line": 166,
+      "excerpt": "have hu : (k.natAbs : ℝ) * (π * R) ≤ Real.exp ((k.natAbs : ℝ) * (π * R)) := by",
+      "problem": "Both lemmas re-prove the same analytic facts. First, the integer-indexed geometric series Summable (r ^ k.natAbs) is built twice, at lines 102-107 and 136-140, using `summable_int_iff_summable_nat_and_neg` with two `.congr` branches. Second, the same pointwise estimate |k| e^{-2π|k|R} ≤ (πR)⁻¹ e^{-πR|k|} is proved twice, at lines 110-125 and 150-166. It is proved by hu (x ≤ e^x), then hmul (calc with exp_add), then hinv, then heq (field_simp), then linarith. The two copies differ only in `set r` and an `if k = 0` wrapper. A change to either one has to be mirrored in the other.",
+      "proposed_change": "Add two private lemmas before `summable_natAbs_mul_exp`.\n\n(a) `summable_natAbs_pow {r : ℝ} (h0 : 0 ≤ r) (h1 : r < 1) : Summable (fun k : ℤ ↦ r ^ k.natAbs)`. Proof: `(summable_int_iff_summable_nat_and_neg).mpr ⟨geometric.congr .., geometric.congr ..⟩`, the existing lines 102-107.\n\n(b) `natAbs_mul_exp_le {R : ℝ} (hR : 0 < R) (k : ℤ) : (k.natAbs : ℝ) * Real.exp (-2 * π * (k.natAbs : ℝ) * R) ≤ (π * R)⁻¹ * Real.exp (-(π * R)) ^ k.natAbs`. Proof: the existing lines 111-125. It needs no case split on k, because k = 0 gives 0 on the left.\n\nThen `summable_natAbs_mul_exp` becomes `Summable.of_nonneg_of_le (fun _ ↦ by positivity) (natAbs_mul_exp_le hR) ((summable_natAbs_pow hr0 hr1).mul_left _)`. In `tsum_natAbs_mul_exp_le`, `hgeo0` is replaced by `summable_natAbs_pow`. `hpt` becomes `by_cases hk : k = 0` with `simp [hk]` for k = 0, and `simpa [hk, r] using natAbs_mul_exp_le hR k` for k ≠ 0 (the shape of `r` may need adjusting).",
+      "benefit": "This removes about 25 lines of duplicated real-analysis calculation. It leaves one statement of the |k|e^{-2π|k|R} bound and one of the two-sided geometric summability. It also makes the dominating-sequence argument in `tsum_natAbs_mul_exp_le` shorter and easier to check.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/HomogeneousTeichmullerRigidity/ErgodicLogKernel.lean",
+          "declaration": "summable_natAbs_mul_exp",
+          "excerpt": "have hmul : (k.natAbs : ℝ) * (π * R) * Real.exp (-2 * π * (k.natAbs : ℝ) * R) ≤"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/HomogeneousTeichmullerRigidity/ErgodicLogKernel.lean",
+          "declaration": "tsum_natAbs_mul_exp_le",
+          "excerpt": "have hmul : (k.natAbs : ℝ) * (π * R) * Real.exp (-2 * π * (k.natAbs : ℝ) * R) ≤"
+        }
+      ]
+    },
+    {
+      "declaration": "exp_neg_log_prod_ergodic_le (hdiff_j and hgood inside hexists_B)",
+      "start_line": 697,
+      "end_line": 719,
+      "excerpt": "have hlog_ge := Real.log_le_log (mul_pos (hf_pos (α j)) (by linarith)) hstep",
+      "problem": "The two log-perturbation branches repeat the same nontrivial argument. Both start from f(α)·(1−t) ≤ f(γ) with 0 ≤ t ≤ 1/2. Each then takes logs, splits log(a·(1−t)) with `Real.log_mul`, applies `neg_two_mul_le_log_one_sub`, and closes with a linear step to get log f(α) − 2t ≤ log f(γ). The first branch uses t = 8π/q and ends at lines 712-719. The second uses t = 2π/m j and ends at lines 862-869. Only the instantiation of t differs, and the steps are copied verbatim.",
+      "proposed_change": "Add a private lemma `log_sub_two_mul_le_log {a b t : ℝ} (ha : 0 < a) (ht0 : 0 ≤ t) (ht1 : t ≤ 1/2) (h : a * (1 - t) ≤ b) : Real.log a - 2 * t ≤ Real.log b`. Proof: 1 − t > 0, so `Real.log_le_log (mul_pos ha _) h`; rewrite with `Real.log_mul ha.ne' _`; apply `neg_two_mul_le_log_one_sub ht0 ht1`; then `linarith`.\n\nIn the first branch (t = 8π/q) keep `hstep`, `ht0` and `ht1`, then `have := log_sub_two_mul_le_log (hf_pos (α j)) ht0 ht1 hstep`. Close with `h16 : 2*(8π/q) = 16π/q` and `linarith`. In `hgood` (t = 2π/m j), use the same call and close with `h4 : 2*(2π/m j) = 4π/m j`. Each use keeps its own hypotheses: the first needs q ≥ 60, the second needs m j ≥ 13.",
+      "benefit": "The two cases then differ only in the choice of t and the size estimates. The shared log argument is stated once, and the large `exp_neg_log_prod_ergodic_le` proof gets shorter.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/HomogeneousTeichmullerRigidity/ErgodicLogKernel.lean",
+          "declaration": "exp_neg_log_prod_ergodic_le (hgood)",
+          "excerpt": "have hlog_ge := Real.log_le_log (mul_pos (hf_pos (α j)) (by linarith)) hstep"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/HomogeneousTeichmullerRigidity/ErgodicLogKernel.lean",
+          "declaration": "neg_two_mul_le_log_one_sub",
+          "excerpt": "-(2 * t) ≤ Real.log (1 - t)"
+        }
+      ]
+    },
+    {
+      "declaration": "exp_neg_log_prod_ergodic_le (hge1 and hge1_q)",
+      "start_line": 995,
+      "end_line": 1008,
+      "excerpt": "rw [Real.rpow_def_of_pos hs_pos]",
+      "problem": "`hge1` and `hge1_q` are the same proof with different exponents (-(104)⁻¹ and -(4)⁻¹). Each has the same `hs_pos`, `hs_le1`, `rpow_def_of_pos` and `one_le_exp` steps. Mathlib already states this fact: `1 ≤ x ^ z` for 0 < x ≤ 1 and z ≤ 0. So the hand proof is duplicated in the file and also duplicates library API.",
+      "proposed_change": "Drop the `rpow_def_of_pos` proofs. Prove the two facts with `Real.one_le_rpow_of_pos_of_le_one_of_nonpos (abs_pos.mpr (hsin_j j hj)) (Real.abs_sin_le_one _) (by norm_num)`. Alternatively, state one local lemma over a general exponent `c ≤ 0` and instantiate it at -(104)⁻¹ and -(4)⁻¹.",
+      "benefit": "This removes two nearly identical blocks. They become one-line uses of a standard lemma and need no further maintenance.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Analysis/SpecialFunctions/Pow/Real.lean",
+          "declaration": "Real.one_le_rpow_of_pos_of_le_one_of_nonpos",
+          "excerpt": "theorem one_le_rpow_of_pos_of_le_one_of_nonpos (hx1 : 0 < x) (hx2 : x ≤ 1) (hz : z ≤ 0) :"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/HomogeneousTeichmullerRigidity/ErgodicLogKernel.lean",
+          "declaration": "exp_neg_log_prod_ergodic_le (hge1_q)",
+          "excerpt": "have hge1_q : ∀ j < q, (1 : ℝ) ≤ |Real.sin (π * γ j)| ^ (-(4 : ℝ)⁻¹) := by"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 48541,
+    "cache_read_input_tokens": 144356,
+    "output_tokens": 5779,
+    "output_tokens_details": {
+      "thinking_tokens": 1003
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 48541
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1935941,
+  "duration_ms": 41440,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:53:31",
+  "unit": "file",
+  "source_sha256": "391d3ba27b8eda6c98d71c70ca09caef81715b161cf90f84cd013931f30df608",
+  "rubric": "repeated-proof-machinery"
+}

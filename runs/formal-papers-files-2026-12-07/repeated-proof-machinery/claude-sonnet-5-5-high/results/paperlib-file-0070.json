@@ -1,0 +1,141 @@
+{
+  "id": "paperlib-file-0070",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, plus the definitions of charPolyAffine/affineMobius/affineFlatDim in CharacteristicPolynomial.lean, and checked Mathlib for Equiv.symm_image_image. I looked at the repeated-proof candidates: the order-iso transport of the characteristic-polynomial sum, the image round-trip proofs, the mkOfDual direction and surjectivity arguments, the doubled ext block in restrictAffine_mapAffine, and the repeated 'choose an origin' setup. I did not report the origin-choosing setup (obtain ⟨p₀⟩ … vaddConst) or the repeated cone_restrict_hyperplane_eq calls, because they are too short or are already shared. The proposed replacements are untested. For the Mathlib lemma names I only confirmed Equiv.symm_image_image and Equiv.image_symm_image; the AffineEquiv coercion matching in the first finding and the map_bot step in the second are unconfirmed.",
+  "findings": [
+    {
+      "declaration": "charPolySet_mapAffine and charPolyAffine_eq_charPolySet",
+      "start_line": 678,
+      "end_line": 697,
+      "excerpt": "rw [← hbot, setAffineMobius_def, setAffineMobius_def]",
+      "problem": "Both proofs show that a characteristic-polynomial sum over a poset of flats is unchanged by an order isomorphism. Each reduces the claim to a termwise comparison with `Fintype.sum_equiv` and then does the same three things. It shows the isomorphism preserves ⊥ (`hbot`). It transports the Möbius value ⊥ ↦ X via `mu_congr_orderIso'` (`hmu`). It shows the dimension is preserved (`hdim`). It then closes with `change C (...) * X ^ ... = ...; rw [hmu, hdim]`. The only differences are the flat types and the proof of `hdim`. The two copies are about 20 lines each. A change to the `charPoly*` definitions, such as the Möbius basepoint or the `classical` instance handling, has to be fixed in both places.",
+      "proposed_change": "Add one private lemma before `charPolySet_mapAffine`. Its statement: for partially ordered, locally finite, `OrderBot`, `Fintype` types `α β`, an order isomorphism `e : α ≃o β`, and dimension functions `dα : α → ℕ`, `dβ : β → ℕ` with `hd : ∀ x, dβ (e x) = dα x`, we have `∑ x, C (IncidenceAlgebra.mu ℤ ⊥ x) * X ^ dα x = ∑ y, C (IncidenceAlgebra.mu ℤ ⊥ y) * X ^ dβ y`. Proof sketch: use `Fintype.sum_equiv e.toEquiv`. Get `e ⊥ = ⊥` from `map_bot e`, or take it as a hypothesis. Rewrite the Möbius value with `mu_congr_orderIso' e ⊥ x`, and the exponent with `hd`. Then `charPolySet_mapAffine` is the lemma applied to `setAffineFlatOrderIsoMapAffine e A`, with `hdim` supplying `hd`. `charPolyAffine_eq_charPolySet` is the lemma applied to the order iso `e.symm`, with the `rfl`-style dimension proof supplying `hd`. Convert `setAffineMobius` and `affineMobius` to `mu` once with their `_def` lemmas under `classical`. Both `Fintype.sum_equiv` and `hbot`/`hmu` blocks then disappear from the two theorems.",
+      "benefit": "The Möbius/⊥/dimension transport argument is stated and proved once. Each bridge theorem shrinks to its genuinely specific part, the dimension comparison. The sum equivalence is no longer repeated in two places that must stay in sync.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "charPolyAffine_eq_charPolySet",
+          "excerpt": "rw [affineMobius_def, setAffineMobius_def, ← e.apply_symm_apply Y, ← hbot]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "charPolySet_mapAffine",
+          "excerpt": "exact mu_congr_orderIso' (setAffineFlatOrderIsoMapAffine e A) ⊥ X"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/CharacteristicPolynomial.lean",
+          "declaration": "charPolyAffine",
+          "excerpt": "∑ X : AffineFlat A, C (affineMobius A ⊥ X) * Polynomial.X ^ (affineFlatDim X)"
+        }
+      ]
+    },
+    {
+      "declaration": "AffineHyperplane.map (left_inv/right_inv) and setAffineFlatOrderIsoMapAffine (left_inv/right_inv)",
+      "start_line": 314,
+      "end_line": 321,
+      "excerpt": "exact ⟨fun ⟨_, ⟨r, hr, hrq⟩, hqp⟩ ↦ by rwa [← hqp, ← hrq, e.symm_apply_apply],",
+      "problem": "The same hand-written membership argument for `e.symm '' (e '' S) = S` and `e '' (e.symm '' S) = S` is written out four times: twice in `AffineHyperplane.map` and twice in `setAffineFlatOrderIsoMapAffine`. Each time it unfolds the image membership, rewrites with `symm_apply_apply` or `apply_symm_apply`, and builds the reverse witness. This is a standard fact about images under an equivalence. Mathlib states it for `Equiv`.",
+      "proposed_change": "Prove the two image round-trips once as small lemmas for `e : P₁ ≃ᵃ[K] P₂`: `e.symm '' (e '' S) = S` and `e '' (e.symm '' S) = S`. They follow from `Equiv.symm_image_image e.toEquiv S` and `Equiv.image_symm_image e.toEquiv S`. They need the coercion of `e.toEquiv` to agree with `e`, which should be `rfl` or `simp`, though this is untested. Then use them in all four places. For example `left_inv H := ext fun p ↦ by simp [← Set.image_image]`, or `Set.ext_iff.mp (this H)` applied to `p`. In the order iso, `left_inv X := SetAffineFlat.ext (e.toEquiv.symm_image_image _)`, and similarly for `right_inv`.",
+      "benefit": "This removes four 3-line copies of the same elementary argument. It also removes the `change ... ↔ ...` goal restatements. The proofs of the equivalence and the order iso become one-liners, so the structure fields read as obligations rather than boilerplate.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "setAffineFlatOrderIsoMapAffine",
+          "excerpt": "exact ⟨fun ⟨_, ⟨r, hr, hrq⟩, hqp⟩ ↦ by rwa [← hqp, ← hrq, e.symm_apply_apply],"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Logic/Equiv/Set.lean",
+          "declaration": "Equiv.symm_image_image",
+          "excerpt": "theorem symm_image_image {α β} (e : α ≃ β) (s : Set α) : e.symm '' e '' s = s :="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Logic/Equiv/Set.lean",
+          "declaration": "Equiv.image_symm_image",
+          "excerpt": "theorem image_symm_image {α β} (e : α ≃ β) (s : Set β) : e '' e.symm '' s = s :="
+        }
+      ]
+    },
+    {
+      "declaration": "AffineHyperplane.mkOfDual / direction_mkOfDual / isCoatom_ker_of_ne_zero",
+      "start_line": 240,
+      "end_line": 255,
+      "excerpt": "have hx₀' : f x₀ = c := hx₀; rw [map_add, hx₀', add_eq_right, LinearMap.mem_ker]",
+      "problem": "Two arguments are repeated. (1) The direction computation `S.direction = ker f` is proved twice with the same steps: pick a base point, rewrite with `vadd_mem_iff_mem_direction`, `map_add`, then `hx₀' : f x₀ = c` and `add_eq_right`. It is proved once as `hdir` inside `mkOfDual` (lines 242–244) and again as the simp lemma `direction_mkOfDual`. (2) The solution `(c * (f v₀)⁻¹) • v₀` of `f x = c` is built separately in `isCoatom_ker_of_ne_zero` (`hsurj`, line 196–197) and in `mkOfDual`'s nonemptiness proof (lines 240–241), each time with the same `mul_assoc, inv_mul_cancel₀` simp. `ker_eq_ker_iff_exists_unit_smul` uses the same scaling trick a third time.",
+      "proposed_change": "Factor out two private lemmas before `mkOfDual`. First, `exists_apply_eq_of_ne_zero (hf : f ≠ 0) (c : K) : ∃ x, f x = c`, or `Function.Surjective f`. Its proof is the scaled-vector computation, or it follows from Mathlib's `LinearMap.surjective_of_ne_zero` if the `IsSimpleModule K K` instance applies. Use it for `hsurj` and for the nonemptiness witness. Second, define the carrier subspace as a private `dualSubspace f c : AffineSubspace K V` and prove `direction_dualSubspace (hne : (dualSubspace f c : Set V).Nonempty) : (dualSubspace f c).direction = ker f` once. Then `mkOfDual` is `⟨dualSubspace f c, hne, direction_dualSubspace ▸ ...⟩`, and `direction_mkOfDual` is a direct application, so the duplicated `hdir` block disappears.",
+      "benefit": "The definition of `mkOfDual` shrinks to its data and its two proof obligations. The scalar-rescaling argument and the direction computation live in one place each, so a change to the carrier or to the nonemptiness witness no longer needs parallel edits.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "mkOfDual",
+          "excerpt": "change f (v + x₀) = c ↔ f v = 0; have hx₀' : f x₀ = c := hx₀; rw [map_add, hx₀', add_eq_right]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "isCoatom_ker_of_ne_zero",
+          "excerpt": "⟨(c * (f v₀)⁻¹) • v₀, by simp [mul_assoc, inv_mul_cancel₀ hfv₀]⟩"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/RingTheory/SimpleModule/Basic.lean",
+          "declaration": "LinearMap.surjective_of_ne_zero",
+          "excerpt": "theorem surjective_of_ne_zero [IsSimpleModule R N] {f : M →ₗ[R] N} (h : f ≠ 0) :"
+        }
+      ]
+    },
+    {
+      "declaration": "restrictAffine_mapAffine",
+      "start_line": 509,
+      "end_line": 519,
+      "excerpt": "AffineHyperplane.ext fun y ↦ (AffineHyperplane.mem_map_iff (mapSubtypeEquiv e H₀)).trans",
+      "problem": "Both directions of `restrictAffine_mapAffine` re-prove the same fact: `(restrictHyperplane hne hinter).map (mapSubtypeEquiv e H₀) = restrictHyperplane hne' hinter'` for `J` and `J.map e`. They write an identical `AffineHyperplane.ext fun y ↦ (mem_map_iff (mapSubtypeEquiv e H₀)).trans (mem_map_iff e).symm` block, once as is and once reversed with `.symm`. The same bookkeeping, producing `hne`/`hinter` on one side and `hne'`/`hinter'` on the other, is also done inline in each branch.",
+      "proposed_change": "Add a lemma in the `Restriction` section: `restrictHyperplane_map (e : P ≃ᵃ[K] Q) {H₀ J : AffineHyperplane K P} (hne : J ≠ H₀) (hinter : (↑H₀ ∩ ↑J).Nonempty) (hne' : J.map e ≠ H₀.map e) (hinter' : (↑(H₀.map e) ∩ ↑(J.map e)).Nonempty) : restrictHyperplane hne' hinter' = (restrictHyperplane hne hinter).map (mapSubtypeEquiv e H₀)`. Its proof is the ext block above, using `mem_restrictHyperplane_iff`, `mem_map_iff` and `mapSubtypeEquiv_symm_apply`. The first branch is then `... , (restrictHyperplane_map e hne hinter hne' hinter').symm` after pulling back `J'` along `e`. The second branch is `... , restrictHyperplane_map e hne hinter hne' hinter'`.",
+      "benefit": "The statement that restriction commutes with the transport of `H₀` becomes a named, reusable fact. The main theorem's two directions become bookkeeping that cites it. It also removes the duplicated unfolding of `mem_map_iff` on two different equivalences.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "restrictAffine_mapAffine",
+          "excerpt": "(AffineHyperplane.ext fun y ↦ (AffineHyperplane.mem_map_iff (mapSubtypeEquiv e H₀)).trans"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/HyperplaneArrangement/AffineArrangement.lean",
+          "declaration": "restrictHyperplane",
+          "excerpt": "def restrictHyperplane {H₀ H : AffineHyperplane K P} (hne : H ≠ H₀)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 14,
+    "cache_creation_input_tokens": 55509,
+    "cache_read_input_tokens": 308157,
+    "output_tokens": 11284,
+    "output_tokens_details": {
+      "thinking_tokens": 4242
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 55509
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.28245620000000005,
+  "duration_ms": 74792,
+  "turns": 11,
+  "attempts": 1,
+  "judged": "2026-12-07T17:49:54",
+  "unit": "file",
+  "source_sha256": "57d2b05c8cc0f9b18e08b7b44eca5577758d83dddd34010e055b75955c17657d",
+  "rubric": "repeated-proof-machinery"
+}

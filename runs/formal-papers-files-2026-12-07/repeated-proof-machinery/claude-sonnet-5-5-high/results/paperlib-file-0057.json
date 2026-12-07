@@ -1,0 +1,94 @@
+{
+  "id": "paperlib-file-0057",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the other PaperLib uses of arrivalEpochCount (CramerLundberg.lean, MixedPoisson.lean). I looked for repeated nontrivial reasoning. The StopLoss lemmas, the shear and partial-sum measure-preservation lemmas, and the pi/withDensity lemma do not repeat one another. measurableSet_poissonCell is already shared. The remaining measurable-set proofs (hB_meas, hΔ_meas, hC_meas, hnn_m) are short routine unions and intersections, so I did not report them. Both findings below concern the canonical_poisson_surv_eq_lintegral proof. I did not check whether MixedPoison.lean could reuse the proposed helpers; line 269 there suggests it might. Nothing was compiled, so the proposed helper statements are sketches, not tested.",
+  "findings": [
+    {
+      "declaration": "ProbabilityTheory.canonical_poisson_surv_eq_lintegral (hN_on_C)",
+      "start_line": 650,
+      "end_line": 669,
+      "excerpt": "by_contra! hgt; linarith [hw.2.2, hr.2, hsm.monotone (show n + 1 ≤ k by omega)]",
+      "problem": "Inside `hN_on_C` the same argument is written three times. If `S_arr` is strictly monotone with `S_arr n ≤ T < S_arr (n+1)` and `r ≤ T`, then any `k` with `S_arr k w ≤ r` satisfies `k ≤ n`. Otherwise `n+1 ≤ k` gives `S_arr (n+1) ≤ S_arr k ≤ r ≤ T`, a contradiction. This appears in `hset` (r = T, lines 653–657), in `hbdd_r` (lines 662–664) and in `hNr_le` (lines 668–669). Each copy re-runs the `by_contra!`/`linarith`/monotonicity/`omega` pattern. The `sSup` and `BddAbove` bookkeeping around it is also redone for T and then for r. Here `hN_T` is just the case r = T of the general `r` statement.",
+      "proposed_change": "Inside `hN_on_C`, prove one helper before `hN_T`: `have hle_n : ∀ r ≤ T, ∀ k, S_arr k w ≤ r → k ≤ n := fun r hr k hk ↦ by by_contra! hgt; linarith [hw.2.2, hsm.monotone (show n + 1 ≤ k by omega)]`. Then `hset` becomes `Set.ext fun k ↦ ⟨hle_n T le_rfl k, fun hk ↦ (hsm.monotone hk).trans hw.2.1⟩`. `hbdd_r` becomes `⟨n, hle_n r hr.2⟩`, and `hNr_le` becomes `csSup_le ⟨0, h0_r⟩ (hle_n r hr.2)`. A further generalisation would state a standalone lemma about `arrivalEpochCount` for any strictly increasing partial-sum sequence. It would say that if `S n ≤ T < S (n+1)`, then `arrivalEpochCount S T w = n` and `arrivalEpochCount S r w ≤ n` for `r ≤ T`. The `MixedPoisson.lean` proof has a similar `n = sSup {k | S_arr k w ≤ T}` step at line 269 and could then reuse it.",
+      "benefit": "This removes three copies of the same bound argument, so the fact that the sup is at most n for r ≤ T is proved once. Seeing that `hN_T` is the r = T case of the general fact makes the proof shorter and easier to maintain.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/Renewal/FiniteTimeZeroReserveRuin/PoissonBridge.lean",
+          "declaration": "hset",
+          "excerpt": "linarith [hw.2.2, hsm.monotone (show n + 1 ≤ k by omega)]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/Renewal/FiniteTimeZeroReserveRuin/PoissonBridge.lean",
+          "declaration": "hNr_le",
+          "excerpt": "by_contra! hgt; linarith [hw.2.2, hr.2, hsm.monotone (show n + 1 ≤ k by omega)]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/Renewal/FiniteTimeZeroReserveRuin/MixedPoisson.lean",
+          "declaration": "hn_def",
+          "excerpt": "have hn_def : n = sSup {k : ℕ | S_arr k w ≤ T} := arrivalEpochCount_apply S_arr T w"
+        }
+      ]
+    },
+    {
+      "declaration": "ProbabilityTheory.canonical_poisson_surv_eq_lintegral (hC_disj, hae_cover, hN_on_C)",
+      "start_line": 610,
+      "end_line": 649,
+      "excerpt": "have hsm : StrictMono (fun k ↦ S_arr k w) := strictMono_nat_of_lt_succ fun k ↦ by",
+      "problem": "The fact that the partial sums `S_arr k w = ∑ j < k, w j` of a positive sequence are strictly monotone is re-derived three times (lines 612–613, 632–633 and 648–649). Each copy unfolds `S_arr`, applies `Finset.sum_range_succ` and finishes with `linarith` on a positivity hypothesis. These are the same inline proof under three different local hypotheses (`hm.1`, `hpos`, `hw.1`). The positivity hypothesis, `∀ k, 0 < w k`, is the same in all three. The blocks sit next to the other repeated arguments about the sup of the sets `{k | S_arr k w ≤ r}`.",
+      "proposed_change": "Prove once, before `hC_disj`, `have hS_mono : ∀ w : ℕ → ℝ, (∀ k, 0 < w k) → StrictMono (fun k ↦ S_arr k w) := fun w hpos ↦ strictMono_nat_of_lt_succ fun k ↦ by simp only [S_arr, Finset.sum_range_succ]; linarith [hpos k]`. Replace the three `hsm` blocks by `hS_mono w hm.1`, `hS_mono w hpos` and `hS_mono w hw.1`. A lemma stated for any `w : ℕ → ℝ` with positive entries, such as `strictMono_sum_range_of_pos`, would also serve `MixedPoisson.lean` and `FiniteTimeZeroReserveRuin.lean`.",
+      "benefit": "One named lemma replaces three inline proofs, so a change to `S_arr`'s definition or to the positivity hypothesis needs one edit. The three use sites become one-liners and the argument for `hC_disj`, `hae_cover` and `hN_on_C` is easier to follow.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/Renewal/FiniteTimeZeroReserveRuin/PoissonBridge.lean",
+          "declaration": "hae_cover",
+          "excerpt": "simp only [S_arr, Finset.sum_range_succ]; linarith [hpos k]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/Renewal/FiniteTimeZeroReserveRuin/PoissonBridge.lean",
+          "declaration": "hN_on_C",
+          "excerpt": "simp only [S_arr, Finset.sum_range_succ]; linarith [hw.1 k]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/Renewal/FiniteTimeZeroReserveRuin/PoissonBridge.lean",
+          "declaration": "hC_disj",
+          "excerpt": "simp only [S_arr, Finset.sum_range_succ]; linarith [hm.1 k]"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 51955,
+    "cache_read_input_tokens": 188845,
+    "output_tokens": 6455,
+    "output_tokens_details": {
+      "thinking_tokens": 2483
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 51955
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.213342,
+  "duration_ms": 46887,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:45:11",
+  "unit": "file",
+  "source_sha256": "e46ac03ef0728b518b85cf30d81960ded35514c0b879630a49c5a19061815fe4",
+  "rubric": "repeated-proof-machinery"
+}

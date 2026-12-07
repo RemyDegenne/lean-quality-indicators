@@ -1,0 +1,115 @@
+{
+  "id": "formal-papers-file-0023",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole target file and the relevant parts of Calculus.lean: the realize_robinson* lemmas, setFmlaRel_axiomRule_iff, the two *_soundForMatrix_of_subset helpers, and the Bool soundness proofs. I checked the repeated blocks in the five-valued and four-valued sections by line range. I could not compile anything, so the replacement code below is an untested sketch. Lemma names are ones I saw in the sources, but the exact simp sets and binder shapes may need adjusting. I also did not locate a Mathlib or PaperLib lemma that would replace these blocks.",
+  "findings": [
+    {
+      "declaration": "robinsonFiveMatrix_valid_K … robinsonFiveMatrix_valid_falseElim (and the mirrored robinsonFourMatrix_valid_S … robinsonFourMatrix_valid_falseElim); private valid_empty_forall",
+      "start_line": 192,
+      "end_line": 296,
+      "excerpt": "  rw [LogicalMatrix.setFmlaRel_iff]\n  intro v _\n  simp only [mem_robinsonFiveMatrix_designated_iff, realize_robinsonK, robFive_evalBin_imp]\n  exact robFive_other_axioms_valid.1 (v p) (v q)",
+      "problem": "The file has 24 theorems with the same proof template: 12 per matrix, plus 2 for the commuted orelim. Each one runs `rw [setFmlaRel_iff]; intro v _; simp only [designated_iff, realize_X, evalBin lemmas]; exact table.<projection> (v p) (v q)`. Only the realize lemma and the projection index change. The mathematical content is one step, \"evaluate the axiom term at v and apply the corresponding table fact\", repeated 24 times. Every use then undoes the `setFmlaRel _ ∅` form with the private `valid_empty_forall`, because `robinsonCalculus_soundForMatrix_of_subset` wants `∀ v, φ.realize v ∈ M.designated`. So each fact is proved in one form and immediately converted to the other, about 44 times. Calculus.lean already collapsed the same step for Bool with one `<;> first | exact hax.1 … ` block (robinsonCalculus_soundFor_bool).",
+      "proposed_change": "Per matrix, replace the twelve theorems with one private bundle, for example\n```lean\nprivate theorem robFive_axioms_designated {P : Type*} (p q r : P) (v : P → Fin 5) :\n    (robinsonK p q).realize v ∈ robinsonFiveMatrix.designated ∧\n    (robinsonPeirce p q).realize v ∈ robinsonFiveMatrix.designated ∧ … ∧\n    (robinsonFalseElim p).realize v ∈ robinsonFiveMatrix.designated := by\n  obtain ⟨hK, hPe, hAR, hAL, hAI, hOR, hOL, hOE, hOEC, hC, hN, hF⟩ := robFive_other_axioms_valid\n  simp only [mem_robinsonFiveMatrix_designated_iff, realize_robinsonK, …, robFive_evalBin_imp,\n    robFive_evalBin_and, robFive_evalBin_or, robFive_evalUnary_neg, robFive_evalNull_bot]\n  exact ⟨hK (v p) (v q), hPe (v p) (v q), …, hF (v p)⟩\n```\nThe soundness helpers take `fun _ v ↦ (robFive_axioms_designated p q r v).1` and so on, so `valid_empty_forall` is no longer needed. The `exists_normal_*` theorems get `setFmlaRel P ∅ φ` from `(setFmlaRel_axiomRule_iff robinsonFiveMatrix φ).mpr fun v ↦ …`. This is the lemma already in Calculus.lean, and `(axiomRule φ).premises` is `∅` by `axiomRule_premises`. The four-valued section is rewritten the same way.",
+      "benefit": "Removes about 24 theorems and the converter lemma. The mapping from each table conjunct to its axiom is written once per matrix, not once per axiom with hand-counted `.2.2.2…` chains. Adding an axiom or changing a table touches one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/RobinsonIndependence.lean",
+          "declaration": "valid_empty_forall",
+          "excerpt": "  exact fun v ↦ h v fun _ hm ↦ False.elim (Set.notMem_empty _ hm)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/Calculus.lean",
+          "declaration": "setFmlaRel_axiomRule_iff",
+          "excerpt": "      ∀ v : P → A, φ.realize v ∈ M.designated := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/Calculus.lean",
+          "declaration": "robinsonCalculus_soundFor_bool",
+          "excerpt": "    first\n    | exact hax.1 (v p) (v q)"
+        }
+      ]
+    },
+    {
+      "declaration": "robinsonCalculus_erase_S_soundFor_five, robinsonCalculusComm_erase_S_soundFor_five, robinsonCalculus_erase_K_soundFor_four, robinsonCalculusComm_erase_K_soundFor_four",
+      "start_line": 340,
+      "end_line": 378,
+      "excerpt": "    (fun _ ↦ valid_empty_forall _ _ (robinsonFiveMatrix_valid_peirce p q))\n    (fun _ ↦ valid_empty_forall _ _ (robinsonFiveMatrix_valid_andElimR p q))",
+      "problem": "Four theorems (lines 340–378 and the four-valued pair near 690–730) each apply a soundness helper with an identical 12-argument list. Only these differ: the matrix, the erased axiom's slot `(fun hmem ↦ False.elim (hmem.2 rfl))`, the orElim/orElimComm slot, and `hsub`. The reasoning is the same each time: the erased calculus has modus ponens (from normality) plus axiom rules, and every remaining axiom is valid. Each theorem re-lists all twelve cases. The two calculi are also handled by two near-identical 40-line helpers in Calculus.lean.",
+      "proposed_change": "Add one helper, for example\n```lean\ntheorem erase_soundForMatrix_of_axioms {A} [robinsonLanguage.Structure A] [Nonempty A]\n    (M : LogicalMatrix robinsonLanguage A) (hnorm : IsNormalMatrix robImpSchema M)\n    {p q : P} (hpq : p ≠ q) (C : SetFmlaCalculus robinsonLanguage P) (ax : SetFmlaRule robinsonLanguage P)\n    (hshape : ∀ r ∈ C.schemas, r = robinsonMpRule p q ∨ ∃ φ, r = axiomRule φ)\n    (hvalid : ∀ φ, axiomRule φ ∈ C.schemas → axiomRule φ ≠ ax → ∀ v, φ.realize v ∈ M.designated) :\n    (C.erase ax).SoundForMatrix M\n```\nProof sketch: use `soundForMatrix_iff`. A rule in `C.erase ax` lies in `C.schemas` and differs from `ax`. In the mp case use `isNormalMatrix_iff_mpRule_sound`. In the `axiomRule φ` case use `(setFmlaRel_axiomRule_iff M φ).mpr (hvalid φ _ _)`. Each of the four theorems then supplies `hvalid` by `rcases` on membership and the per-matrix bundle from finding 1. The 12-way positional argument list disappears.",
+      "benefit": "The case split on axioms and the mp step are written once, not four times here and twice more in Calculus.lean. The calculus-specific part shrinks to the shape hypothesis. This removes a source of copy-paste slips, such as wrongly ordered positional `fun _ ↦ …` arguments, when axioms are added.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/Calculus.lean",
+          "declaration": "robinsonCalculus_soundForMatrix_of_subset",
+          "excerpt": "    rcases hax with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/Calculus.lean",
+          "declaration": "robinsonCalculusComm_soundForMatrix_of_subset",
+          "excerpt": "    · exact (setFmlaRel_axiomRule_iff M _).mpr (hOrElimComm hrule)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/RobinsonIndependence.lean",
+          "declaration": "robinsonCalculusComm_erase_S_soundFor_five",
+          "excerpt": "    (fun _ ↦ valid_empty_forall _ _ (robinsonFiveMatrix_valid_orElimComm p q r))"
+        }
+      ]
+    },
+    {
+      "declaration": "robinsonS_not_valid_robinsonFiveMatrix, robinsonK_not_valid_robinsonFourMatrix (and robinsonS_five_counterexample_eval / robinsonK_four_counterexample_eval)",
+      "start_line": 317,
+      "end_line": 332,
+      "excerpt": "  let v : P → Fin 5 := fun x ↦ if x = p then 3 else if x = q then 0 else if x = r then 2 else 0\n  have hvp : v p = 3 := by simp only [v, ↓reduceIte]\n  have hvq : v q = 0 := by simp only [v, hpq.symm, ↓reduceIte]",
+      "problem": "Each non-validity proof builds, by hand, an if-then-else valuation on arbitrary `P` that agrees with a fixed countermodel on distinct variables. It then proves the agreement facts and redoes the evaluation by `simp` and `decide`. Yet the file already has `robinsonFiveCounterVal`, `robinsonS_five_counterexample_eval` and `..._not_designated`, which carry out exactly this evaluation on `Fin 3`. The general theorems never use them, so the same counterexample is checked twice. The four-valued K proof repeats the construction with two variables.",
+      "proposed_change": "Prove once a valuation-extension lemma, for example\n```lean\nprivate theorem exists_val_extending {P A : Type*} [DecidableEq P] {p q r : P}\n    (hpq : p ≠ q) (hpr : p ≠ r) (hqr : q ≠ r) (a b c : A) :\n    ∃ v : P → A, v p = a ∧ v q = b ∧ v r = c\n```\nIts proof is the if-then-else construction with three `simp` calls. A two-variable version, or the same lemma with `r` ignored, covers K. Each non-validity proof then reads `obtain ⟨v, hp, hq, hr⟩ := exists_val_extending hpq hpr hqr 3 0 2`, followed by `simp [realize_robinsonS, hp, hq, hr] at (hrel v …)` and `decide`. Alternatively, transport the existing `Fin 3` counterexample along `![p, q, r]` using the term-relabelling realize lemma. That would reuse `robinsonS_five_counterexample_not_designated` and remove the duplicate decide computation.",
+      "benefit": "Isolates the one genuinely generic fact, that the valuation can be chosen freely on distinct variables, from the finite check. It removes the duplicated countermodel computation and the unused-in-practice `*_counterexample_*` lemmas. The two matrices share the construction.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/RobinsonIndependence.lean",
+          "declaration": "robinsonS_five_counterexample_not_designated",
+          "excerpt": "  rw [robinsonS_five_counterexample_eval, mem_robinsonFiveMatrix_designated_iff]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2021/arxiv/2109.14745/Papers/arxiv_2109_14745/RobinsonIndependence.lean",
+          "declaration": "robinsonK_not_valid_robinsonFourMatrix",
+          "excerpt": "  let v : P → Fin 4 := fun x ↦ if x = p then 2 else if x = q then 1 else 0"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 49841,
+    "cache_read_input_tokens": 151680,
+    "output_tokens": 12012,
+    "output_tokens_details": {
+      "thinking_tokens": 6215
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 49841
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2599105,
+  "duration_ms": 83005,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:33:56",
+  "unit": "file",
+  "source_sha256": "b69eb9a8efbae838281ec44bedc3b78a6e4da359d6ec9d36c02d51c5a6f5ef37",
+  "rubric": "repeated-proof-machinery"
+}

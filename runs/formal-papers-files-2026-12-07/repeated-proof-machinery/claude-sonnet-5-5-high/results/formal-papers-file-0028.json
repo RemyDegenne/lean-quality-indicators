@@ -1,0 +1,105 @@
+{
+  "id": "formal-papers-file-0028",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I also checked the definitions the proofs rely on, including hamProgram, the handlers, hamModel and perm_cycle_order. I could not run Lean, so none of the proposed lemmas has been compiled. I did not find the CaVE handler API (`violatedAt_iff` and related lemmas) by grep in the paper directory, so the handler-lemma statements are sketches. Three repeated-machinery findings are reported: the ground-atom eta block, the near-duplicate in/out-degree proofs, and the symmetric iterate-cancellation argument. The ham*_mem_hamProgram lemmas and mem_hamProgram_cases are routine unfolding and not reported. The reachability-induction steps appear in both directions of hamProgram_isStableModel_iff, but they use different goals and are short, so I left them out.",
+  "findings": [
+    {
+      "declaration": "hamProgram_isStableModel_iff",
+      "start_line": 386,
+      "end_line": 487,
+      "excerpt": "change GroundAtom.mk HamPred.fly args = GroundAtom.mk HamPred.fly (arg2 _ _)\n        congr 1; funext ⟨k, hk⟩; match k, hk with | 0, _ => rfl | 1, _ => rfl",
+      "problem": "The theorem proves the same eta-style identity ten times. Each time it shows `⟨p, args⟩ = ham* (args 0) (args 1)` by `change`, `congr 1`, `funext`, and a `match` on `Fin` indices. The five copies at lines 389–421 are for airport, fly, buy, free and reachable. The five copies at lines 446–487 repeat them for the second direction. Each copy also repeats the `⟨0, by decide⟩` and `⟨1, by decide⟩` bookkeeping. This is a general fact about the `arg1`/`arg2` encoding, not about stable models. It bloats the main proof, and any change to the atom encoding would need ten edits.",
+      "proposed_change": "Prove the identity once per arity and use it for every predicate. For example, add `private lemma arg2_eta {α} (args : Fin 2 → α) : args = arg2 (args ⟨0, by decide⟩) (args ⟨1, by decide⟩)` and an `arg1_eta` for `Fin 1`. The proof is `funext ⟨k, hk⟩; match k, hk with | 0, _ => rfl | 1, _ => rfl`. Alternatively, prove one case-split lemma `ham_atom_cases (a : GroundAtom HamPred hamArity V) : (∃ v, a = hamAirport v) ∨ (∃ u v, a = hamFly u v) ∨ (∃ u v, a = hamBuy u v) ∨ (∃ u v, a = hamFree u v) ∨ (∃ v, a = hamReachable v)`. It follows from `rcases a with ⟨p, args⟩; cases p` and the two eta lemmas. Then `ext a; rcases ham_atom_cases a with ⟨v, rfl⟩ | ⟨u, v, rfl⟩ | ...` gives each branch its `hamFly u v` form directly. Both the `M = hamModel ..` extensionality and the `M ⊆ leastModel` direction then use this lemma, with no per-predicate `change`/`congr`/`funext` blocks.",
+      "benefit": "This removes roughly 50 lines of repeated boilerplate and keeps the two main directions focused on the logic of the encoding. The encoding-specific index handling then lives in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.21207/Papers/arxiv_2607_21207/HamiltonianCycle.lean",
+          "declaration": "hamProgram_isStableModel_iff (first direction, buy case)",
+          "excerpt": "change GroundAtom.mk HamPred.buy args = GroundAtom.mk HamPred.buy (arg2 _ _)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.21207/Papers/arxiv_2607_21207/HamiltonianCycle.lean",
+          "declaration": "hamProgram_isStableModel_iff (second direction, free case)",
+          "excerpt": "change GroundAtom.mk HamPred.free args = GroundAtom.mk HamPred.free (arg2 _ _)"
+        }
+      ]
+    },
+    {
+      "declaration": "hamOutDeg_satisfied_iff / hamInDeg_satisfied_iff",
+      "start_line": 563,
+      "end_line": 659,
+      "excerpt": "rw [ConstraintHandler.satisfied_iff_not_violated, ConstraintHandler.violated_iff]",
+      "problem": "The out-degree and in-degree handler lemmas have almost identical ~48-line proofs. Both handlers have two `buy` positive emitters, no negative emitters, one positive `eq` verifier and one negative `eq` verifier. Only the verifier variable pairs differ: `x=u`/`v≠y` for out-degree, `v=y`/`x≠u` for in-degree. The same machinery appears in each. The forward direction builds the assignment σ and discharges `emittersMatch_iff` for two `buy` emitters via `mem_hamModel_ground_buy`. It then discharges `verifiersHold_eq_true_iff` with `eval_eq_iff` and the `Bool.eq_false_iff` rewriting. The backward direction unpacks `violatedAt_iff`, `emittersMatch_iff` and `verifiersHold_eq_true_iff`. It extracts the two verifier facts and the two `B` facts, then rewrites and applies the hypothesis. A fix to the handler API would need two parallel edits. hamReach_satisfied_iff (661 onward) repeats the same unfolding scaffold.",
+      "proposed_change": "Prove one lemma for the shape common to both handlers. For example: for any `H : ConstraintHandler HamPred hamArity V HamVar` with `posEmitters = [buy(u,v), buy(x,y)]`, `negEmitters = []`, `posVerifiers = [Verifier.eq a b]` and `negVerifiers = [Verifier.eq c d]`, `H.Satisfied (hamModel G start B) ↔ ∀ σ, B (σ u) (σ v) → B (σ x) (σ y) → σ a = σ b → σ c = σ d`. The proof is the existing forward/backward argument written once with the variables as parameters. Then `hamOutDeg_satisfied_iff` and `hamInDeg_satisfied_iff` each instantiate it. Each concludes with a short argument that specialises σ, or builds σ, and simplifies the assignment function. The handler lemmas become about 10 lines each, and the unfolding of `violatedAt_iff`/`emittersMatch_iff`/`verifiersHold_eq_true_iff` appears once. The same `Satisfied ↔ ∀ σ, ...` bridge could also serve `hamReachHandler`, because its σ-quantified form has the same unfolding pattern.",
+      "benefit": "This shrinks about 100 lines to about 60 and makes the symmetry between out-degree and in-degree explicit. Any change to the handler API is made once. A reader sees the shared logic of the pairwise buy constraints instead of two copies that must be compared line by line.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.21207/Papers/arxiv_2607_21207/HamiltonianCycle.lean",
+          "declaration": "hamOutDeg_satisfied_iff",
+          "excerpt": "exact (Verifier.eval_eq_iff .x .u σ).mpr rfl"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.21207/Papers/arxiv_2607_21207/HamiltonianCycle.lean",
+          "declaration": "hamInDeg_satisfied_iff",
+          "excerpt": "exact (Verifier.eval_eq_iff .v .y σ).mpr rfl"
+        }
+      ]
+    },
+    {
+      "declaration": "perm_cycle_order (hinj_m) and isHamiltonian_of_directedHamiltonianCycle (h2eq)",
+      "start_line": 802,
+      "end_line": 820,
+      "excerpt": "have h1 : f^[j.1] (f^[i.1 - j.1] start) = f^[j.1] start := by\n          rw [← Function.iterate_add_apply, Nat.add_sub_cancel' (Nat.le_of_lt hgt)]",
+      "problem": "The injectivity argument for `fun i : Fin m ↦ f^[i] start` proves the same fact twice, once for `i < j` (lines 807–813) and once for `i > j` (lines 814–820). The fact is: if `f^[a] x = f^[b] x` with `a ≤ b`, then `f^[b - a] x = x`. This follows by rewriting with `iterate_add_apply`/`Nat.add_sub_cancel'` and cancelling `f^[a]` via `f.bijective.iterate a`. The two branches are mirror images, differing only in the roles of `i` and `j`. The same cancellation is used a third time in `isHamiltonian_of_directedHamiltonianCycle`. The `hcomm`/`h2eq` step at lines 924–928 cancels `f^[j.1]` through `(f.bijective.iterate j.1).1` after rewriting with `iterate_add_apply`.",
+      "proposed_change": "Add a private lemma, for example `lemma iterate_sub_eq_self {f : Equiv.Perm V} {x : V} {a b : ℕ} (hab : a ≤ b) (h : f^[a] x = f^[b] x) : f^[b - a] x = x`. The proof is: apply `(f.bijective.iterate a).1`, then `rw [← Function.iterate_add_apply, Nat.add_sub_cancel' hab]; exact h.symm`. In `hinj_m`, take `wlog hle : i.1 ≤ j.1` and use the lemma once, instead of the `rcases lt_or_gt_of_ne` split with two near-identical branches. The cancellation at lines 924–928 can use the same cancellation fact, either through the lemma or through a sibling `Function.Injective`-style lemma for `f^[n]`.",
+      "benefit": "This halves the iterate-cancellation reasoning in `perm_cycle_order`. It removes the mirrored branch, where an `i`/`j` swap error would be easy to introduce. It also gives the later trail proof a named lemma for the same fact. The proof then reads as: minimality of m rules out any nonzero difference.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.21207/Papers/arxiv_2607_21207/HamiltonianCycle.lean",
+          "declaration": "perm_cycle_order (hinj_m, i < j branch)",
+          "excerpt": "have h1 : f^[i.1] (f^[j.1 - i.1] start) = f^[i.1] start := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2607.21207/Papers/arxiv_2607_21207/HamiltonianCycle.lean",
+          "declaration": "isHamiltonian_of_directedHamiltonianCycle (h2eq)",
+          "excerpt": "exact (f.bijective.iterate j.1).1 hcomm"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 38198,
+    "cache_read_input_tokens": 111605,
+    "output_tokens": 6800,
+    "output_tokens_details": {
+      "thinking_tokens": 1566
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 38198
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1746715,
+  "duration_ms": 46525,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:35:20",
+  "unit": "file",
+  "source_sha256": "8a7ae4396aefdf3f851b81d4aca8fb5772eb8ee77c8723639517bf9efc7596d3",
+  "rubric": "repeated-proof-machinery"
+}

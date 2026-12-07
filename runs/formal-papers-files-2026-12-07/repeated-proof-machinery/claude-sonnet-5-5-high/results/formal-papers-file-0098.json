@@ -1,0 +1,100 @@
+{
+  "id": "formal-papers-file-0098",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the Defs.lean API (playMultiCost, prefixOf_eq_iff). I grepped PaperLib and the rest of the 2207.09707 directory for an existing lemma stating that multi-costs agree on a common play prefix, and found none. The same induction is also repeated in Examples.lean. I did not report the three red_stay_* wrappers, since they already share red_stay_sink. I did not report the repeated `hrem` and `hmove_eq` snippets, which are short. I could not compile anything, so every proposed lemma is a sketch and unchecked. The line range for finding 2 assumes the succ branch of hcycle ends at line 871, which I did not read directly.",
+  "findings": [
+    {
+      "declaration": "red_player2_deviate_to_sink (hcost_le) and reachable_iff_hasCarefulSolution (hcost_eq/haux)",
+      "start_line": 428,
+      "end_line": 435,
+      "excerpt": "rw [Arena.playMultiCost_succ, Arena.playMultiCost_succ, ih (by omega)]",
+      "problem": "Both proofs re-prove the same fact. If two plays agree up to index m, their accumulated multi-resource costs agree up to m. Each proof does an induction on j with playMultiCost_zero, then two playMultiCost_succ rewrites and the agreement hypothesis. The helper's version is `hcost_le`. The main theorem's version is `haux` (lines 652-659). Examples.lean (344-351) has a third copy. Each copy rebuilds the induction and its index arithmetic inline.",
+      "proposed_change": "Add one lemma next to `playMultiCost_succ` in Defs.lean, namespace Arena. Statement: `theorem playMultiCost_congr_of_le {d : ℕ} (cost : S → S → Fin d → ℤ) {π π' : ℕ → S} {m : ℕ} (h : ∀ j ≤ m, π' j = π j) (r : Fin d) : ∀ j ≤ m, playMultiCost cost π' j r = playMultiCost cost π j r`. Proof: induct on j. The zero case is `simp [playMultiCost_zero]`. The succ case is `rw [playMultiCost_succ, playMultiCost_succ, ih (by omega), h j (by omega), h (j+1) hj]`. In red_player2_deviate_to_sink, `hcost_le` becomes `fun j hj => Arena.playMultiCost_congr_of_le _ (fun i hi => by simp [π', hi]) r j hj`, where π' i = if i ≤ m then π i else sink. In the main theorem, `hcost_eq r` becomes `Arena.playMultiCost_congr_of_le _ hagree r m le_rfl`. The Examples.lean copy can use the same lemma.",
+      "benefit": "The induction and its off-by-one arithmetic appear once, with a named statement. Each caller shrinks to one line that states the actual hypothesis, and the Examples.lean proof gets the same simplification.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2207.09707/Papers/arxiv_2207_09707/UndecidabilityProp2.lean",
+          "declaration": "reachable_iff_hasCarefulSolution (haux)",
+          "excerpt": "rw [Arena.playMultiCost_succ, Arena.playMultiCost_succ, ih (by omega),\n              hagree j (by omega), hagree (j + 1) hj]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2207.09707/Papers/arxiv_2207_09707/Examples.lean",
+          "declaration": "hcost_le in the Examples.lean deviation proof",
+          "excerpt": "rw [Arena.playMultiCost_succ, Arena.playMultiCost_succ, ih (by omega)]"
+        }
+      ]
+    },
+    {
+      "declaration": "reachable_iff_hasCarefulSolution (hcycle, zero and succ cases)",
+      "start_line": 804,
+      "end_line": 871,
+      "excerpt": "cases h1 : π 1 with\n        | transGt tr =>\n          rw [h1] at he0\n          have hsrc : tr.1.src = Γ.init := he0",
+      "problem": "The `zero` and `succ` cases of the `hcycle` induction are the same argument at two base indices, 0 and 3*(j+1). Starting from a `.loc` state, the argument walks the forced loc → transGt → transLt → loc cycle. Each of the three steps uses `mem_Plays_edge`, case analysis on the successor state, `hno_sink` to rule out win2/win2', and `simp [reductionArena, reductionEdges]` to rule out the other states. The `succ` case differs only in its index arithmetic, such as `show 3 * (j + 1) + 2 + 1 = 3 * (j + 1 + 1)`. The zero case is roughly 30 lines and the succ case about 35 lines of nearly identical script.",
+      "proposed_change": "Add a private lemma before the main theorem: `red_cycle_step (hπ : π ∈ (reductionArena Γ t).Plays) (hno : ∀ n, π n ≠ .win2 ∧ π n ≠ .win2') {n : ℕ} {l : L} (hl : π n = .loc l) (hnt : π (n+1) ≠ .targetTest) : ∃ tr : Γ.trans, tr.1.src = l ∧ π (n+1) = .transGt tr ∧ π (n+2) = .transLt tr ∧ π (n+3) = .loc tr.1.dst`. Prove it once with the existing case split on π (n+1), π (n+2), π (n+3). Then in hcycle, the zero case applies it with n = 0, l = Γ.init and `hnTest_min 1 hlt`. The succ case applies it with n = 3*(j+1), l = tr0.1.dst and `hnTest_min (3*(j+1)+1) hlt`, plus a `show 3*(j+1+1) = 3*(j+1)+3` rewrite.",
+      "benefit": "The three-step cycle argument is written once and not as two parallel 30-line scripts. The structure of the hcycle induction (base and step) becomes visible. A change to the arena's edges only needs the shared lemma updated.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2207.09707/Papers/arxiv_2207_09707/UndecidabilityProp2.lean",
+          "declaration": "reachable_iff_hasCarefulSolution (hcycle succ case)",
+          "excerpt": "cases h1 : π (3 * (j + 1) + 1) with\n        | transGt tr =>\n          rw [h1] at he0\n          have hsrc : tr.1.src = tr0.1.dst := he0"
+        }
+      ]
+    },
+    {
+      "declaration": "reachable_iff_hasCarefulSolution (hcost_nTest_zero and upper-guard cases of the right-to-left direction)",
+      "start_line": 903,
+      "end_line": 919,
+      "excerpt": "obtain ⟨σ', π', h1, h2, h3⟩ := red_player2_deviate_to_sink Γ t hπ_out hπ_en nTest .win2\n          (Or.inl rfl)",
+      "problem": "The right-to-left direction uses the same Player-2 deviation argument four times. There are two copies in hcost_nTest_zero (resource 0 → win2, resource 1 → win2') and two in the upper-guard case (lines 964-985). Each copy calls red_player2_deviate_to_sink and then discharges `hge` by `fin_cases r'` and `omega`. In that step, resource r pushes the cost below zero, while the other resource stays nonnegative because the sink edge costs 0 there. The copies differ only by which of the two resources and sinks (0 ↔ win2, 1 ↔ win2') plays the role of r. The shared helper still leaves each call site with the `Or.inl/Or.inr`, `fin_cases`, and edge/cost side goals.",
+      "proposed_change": "Introduce `reductionSink : Fin 2 → RedState Γ` (0 ↦ .win2, 1 ↦ .win2'). Add two small facts proved by `fin_cases r`. The first: `edges (.transGt tr) (reductionSink r) ↔ (tr.1.guard r).up.isSome`, and likewise for `.targetTest`. The second: the cost of that edge is 0 on resources other than r, and equals `-(u+1)` (resp. `-1`) on r. Then state one r-generic lemma: `red_player2_deviate_resource (r : Fin 2) (m) (hown : owner (π m) = 1) (hedge : edges (π m) (reductionSink r)) (hnn : ∀ r', 0 ≤ playMultiCost c π m r') (hoff : ∀ r', r' ≠ r → reductionCost Γ (π m) (reductionSink r) r' = 0) (hr : 0 ≤ playMultiCost c π m r + reductionCost Γ (π m) (reductionSink r) r) : ∃ σ' π', …`. Prove it by applying red_player2_deviate_to_sink and splitting r' = r versus r' ≠ r. In hcost_nTest_zero and the guard case, replace each `fin_cases r` pair with a single call at the generic r. The `omega` steps then run once, on the hypothesis `hr`.",
+      "benefit": "The four near-identical 10-line blocks collapse into two short r-generic calls. The symmetry between the two resources is stated once instead of being re-derived by `fin_cases` at every use. A future change such as adding a resource only touches the helper, not four scripts.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2207.09707/Papers/arxiv_2207_09707/UndecidabilityProp2.lean",
+          "declaration": "reachable_iff_hasCarefulSolution (upper-guard case)",
+          "excerpt": "obtain ⟨σ', π', ha, hb, hc⟩ := red_player2_deviate_to_sink Γ t hπ_out hπ_en\n                (3 * j.val + 1) .win2' (Or.inr rfl)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2022/arxiv/2207.09707/Papers/arxiv_2207_09707/UndecidabilityProp2.lean",
+          "declaration": "red_player2_deviate_to_sink",
+          "excerpt": "(hsink : sink = .win2 ∨ sink = .win2')"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 40510,
+    "cache_read_input_tokens": 185828,
+    "output_tokens": 9040,
+    "output_tokens_details": {
+      "thinking_tokens": 3691
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 40510
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.21028180000000002,
+  "duration_ms": 64389,
+  "turns": 11,
+  "attempts": 1,
+  "judged": "2026-12-07T18:01:32",
+  "unit": "file",
+  "source_sha256": "9d426c82f58bdb1d44f409b6d4c7fd99fab464bc6d9a022e9c92bd10cc2338a8",
+  "rubric": "repeated-proof-machinery"
+}

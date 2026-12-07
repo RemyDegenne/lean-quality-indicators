@@ -1,0 +1,84 @@
+{
+  "id": "paperlib-file-0034",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I checked the repeated blocks at lines 627–633/789–796 and 653–660/1260–1268 by reading them. A grep showed that evalBool_eq_of_eqOn_vars, evalScheme_eq_of_eqOn_vars and classicalEntails_cut are not used elsewhere in the project, so the proposed refactors only touch this file. I did not report the other near-repeats because they are either short or their statements differ. These are the case splits on `v p` in strongKleeneScheme_tt_sep_ss versus not_isInferentiallyClassical_ssInterTt (three-valued versus classical), the duplicated branches in schemeEntails_mono, the two α cases in not_isInfoMonotonicUnary_of_isCollapsibleUnary_not, and the repeated constant-`.mid` witness blocks. None of the proposed replacements was compiled, so some small tactic adjustments may be needed.",
+  "findings": [
+    {
+      "declaration": "PaperLib.ThreeValuedLogic.PropositionalFormula.classicalEntails_cut and PaperLib.ThreeValuedLogic.schemeEntails_cut_pred",
+      "start_line": 653,
+      "end_line": 660,
+      "excerpt": "intro v hv; by_cases hφ : φ.evalBool v = true\n  · exact h₂ v fun γ hγ ↦ (Set.mem_insert_iff.mp hγ).elim (fun e ↦ e ▸ hφ) (hv γ)",
+      "problem": "The cut argument is proved twice with the same reasoning. It splits on whether φ holds under v. If it does, the premises of h₂ come from the premises plus φ. If not, h₁ gives a conclusion in `insert φ Δ`, and a conclusion equal to φ is ruled out. `classicalEntails_cut` (lines 653–660) and `schemeEntails_cut_pred` (lines 1260–1268) differ only in the evaluator (`evalBool v` versus `evalScheme X v`) and the predicate (`· = true` versus an arbitrary `Q`). A change to the proof, or a new consequence relation, would have to be repeated in each copy.",
+      "proposed_change": "Add one generic lemma before `classicalEntails_cut`, in the `SyntaxAndClassical` section. Its statement is `theorem entails_cut_of_pointwise {V α : Sort*} (val : V → PropositionalFormula P → α) (Q : α → Prop) {Γ Δ : Set (PropositionalFormula P)} (φ : PropositionalFormula P) (h₁ : ∀ v, (∀ γ ∈ Γ, Q (val v γ)) → ∃ ψ ∈ insert φ Δ, Q (val v ψ)) (h₂ : ∀ v, (∀ γ ∈ insert φ Γ, Q (val v γ)) → ∃ ψ ∈ Δ, Q (val v ψ)) : ∀ v, (∀ γ ∈ Γ, Q (val v γ)) → ∃ ψ ∈ Δ, Q (val v ψ)`. Its proof is the existing 4-line body of `schemeEntails_cut_pred`, with `val v φ` in place of `evalScheme X v φ`. Then `classicalEntails_cut φ h₁ h₂ := entails_cut_of_pointwise (fun v φ ↦ φ.evalBool v) (· = true) φ h₁ h₂`. `schemeEntails_cut_pred` is replaced by `entails_cut_of_pointwise (fun v φ ↦ evalScheme X v φ) Q φ h₁ h₂`, or its three call sites in `schemeEntails_trans` are changed to use the generic lemma directly.",
+      "benefit": "The cut proof lives in one place and covers both the classical and the many-valued entailment. A future relation (for example another mixed consequence) can reuse it without copying the case split.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Logic/ManyValued/ThreeValued.lean",
+          "declaration": "PaperLib.ThreeValuedLogic.schemeEntails_cut_pred",
+          "excerpt": "intro v hv; by_cases hφ : Q (evalScheme X v φ)\n  · exact h₂ v fun γ hγ ↦ (Set.mem_insert_iff.mp hγ).elim (fun e ↦ e ▸ hφ) (hv γ)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Logic/ManyValued/ThreeValued.lean",
+          "declaration": "PaperLib.ThreeValuedLogic.PropositionalFormula.classicalEntails_cut",
+          "excerpt": "exact (Set.mem_insert_iff.mp hψ).elim (fun e ↦ absurd (e ▸ hval) hφ) (fun h ↦ ⟨ψ, h, hval⟩)"
+        }
+      ]
+    },
+    {
+      "declaration": "PaperLib.ThreeValuedLogic.PropositionalFormula.evalBool_eq_of_eqOn_vars and PaperLib.ThreeValuedLogic.evalScheme_eq_of_eqOn_vars",
+      "start_line": 627,
+      "end_line": 633,
+      "excerpt": "induction φ with\n  | atom p => exact h p (by simp) | neg _ ih => simp [ih h]\n  | conj _ _ i₁ i₂ | disj _ _ i₁ i₂ =>\n    simp [i₁ (fun p hp ↦ h p (by simp [hp])), i₂ (fun p hp ↦ h p (by simp [hp]))]",
+      "problem": "The structural induction showing that evaluation depends only on `φ.vars` is copied verbatim for two-valued evaluation (lines 627–633) and for scheme evaluation (lines 789–796). It includes the same sub-valuation restriction in the conj/disj case. The file already contains the bridge between the two evaluators, `evalScheme_fromBool`. It shows that a Boolean-normal scheme, for example Strong Kleene, evaluates `fromBool ∘ v` to `fromBool (φ.evalBool v)`. Together with the injectivity of `fromBool`, this makes the second induction unnecessary.",
+      "proposed_change": "Keep `evalScheme_eq_of_eqOn_vars` as the single induction. Move `evalBool_eq_of_eqOn_vars` after `isBooleanNormal_strongKleeneScheme` and `evalScheme_fromBool`, and prove it by transport. With `hSK := isBooleanNormal_strongKleeneScheme`, apply `KleeneThreeChain.fromBool_injective`. Rewrite both sides with `← evalScheme_fromBool hSK v₁ φ` and `← evalScheme_fromBool hSK v₂ φ`. Then close with `evalScheme_eq_of_eqOn_vars strongKleeneScheme (v₁ := KleeneThreeChain.fromBool ∘ v₁) (v₂ := KleeneThreeChain.fromBool ∘ v₂) (fun p hp ↦ by simp [h p hp])`. Alternatively, state a generic lemma for any evaluator built from per-connective operations and derive both results from it. I did not compile either route.",
+      "benefit": "There is one `vars`-induction to maintain, and the two evaluators are visibly tied through the existing lifting theorem. The `evalBool` lemma is not used elsewhere in this project, so moving it has no downstream cost.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Logic/ManyValued/ThreeValued.lean",
+          "declaration": "PaperLib.ThreeValuedLogic.evalScheme_eq_of_eqOn_vars",
+          "excerpt": "simp [i₁ (fun p hp ↦ h p (by simp [hp])), i₂ (fun p hp ↦ h p (by simp [hp]))]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Logic/ManyValued/ThreeValued.lean",
+          "declaration": "PaperLib.ThreeValuedLogic.evalScheme_fromBool",
+          "excerpt": "evalScheme X (KleeneThreeChain.fromBool ∘ v) φ = KleeneThreeChain.fromBool (φ.evalBool v)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 49667,
+    "cache_read_input_tokens": 151045,
+    "output_tokens": 7535,
+    "output_tokens_details": {
+      "thinking_tokens": 3439
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 49667
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.214638,
+  "duration_ms": 51653,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:37:12",
+  "unit": "file",
+  "source_sha256": "94f432552a04c34204fa03e2c6e96d90037345ba7bc07d5b37a021bfbcbcc60a",
+  "rubric": "repeated-proof-machinery"
+}

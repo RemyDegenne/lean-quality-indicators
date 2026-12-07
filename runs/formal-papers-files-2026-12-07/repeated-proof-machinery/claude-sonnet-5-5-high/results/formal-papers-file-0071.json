@@ -1,0 +1,131 @@
+{
+  "id": "formal-papers-file-0071",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I also checked MarkovChain.lean, MainBounds.lean and Defs.lean in the same project, and Mathlib's Fin.snocEquiv. The strongest duplications are verbatim: the Fin.snoc equivalences, the SnakeState M 0 ≃ Q equivalence, the blockToWord snoc lemma, the snoc product decomposition for snakeStatWeight, and the regroup-by-last-state sum identity. I did not compile any replacement. Import visibility of the private blockToWord_snoc in MarkovChain.lean is an assumption: it would need to be made public or moved to Defs.lean. The degenerate case ℓ=0 is handled separately in the existing proofs and stays separate in the proposals.",
+  "findings": [
+    {
+      "declaration": "sum_snakeStatWeight_last_eq_pathWeight and sum_snakeStat_last_eq_stat (hsnoc / happ: blockToWord of a Fin.snoc block)",
+      "start_line": 588,
+      "end_line": 598,
+      "excerpt": "have hsnoc : blockToWord w = blockToWord w₀ ++ [w (Fin.last m)] := by",
+      "problem": "The same list-extensionality proof of `blockToWord (snoc w₀ b) = blockToWord w₀ ++ [b]` appears twice in this file, as `hsnoc` (lines 588-598) and `happ` (lines 793-807). Both use `List.ext_getElem`, split on `i < m`, and call `getElem_append_left/right`. MarkovChain.lean has the same fact as a private `blockToWord_snoc`, and MainBounds.lean has a related private `blockToWord_snoc_fin`. It is proved three or four times, and none of the copies can be reused.",
+      "proposed_change": "Make the existing `blockToWord_snoc` in MarkovChain.lean non-private (or move it to Defs.lean next to `blockToWord_length`). Its statement is `blockToWord a = blockToWord (fun j : Fin m ↦ a j.castSucc) ++ [a (Fin.last m)]` for `a : Fin (m+1) → Bool`. Then `hsnoc` becomes `blockToWord_snoc w`. `happ` becomes `by rw [blockToWord_snoc]; simp [e]`, since `Fin.snoc_castSucc` and `Fin.snoc_last` simplify the two sides. Delete both ad-hoc proofs. Check that the file's imports expose the lemma.",
+      "benefit": "One proof of a basic block/word lemma replaces about 25 lines of fragile `getElem` index chasing here. It also removes the duplicate in MarkovChain.lean. Later changes to `blockToWord` then need one fix.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/MarkovChain.lean",
+          "declaration": "blockToWord_snoc",
+          "excerpt": "blockToWord a = blockToWord (fun j : Fin m ↦ a j.castSucc) ++ [a (Fin.last m)] := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "sum_snakeStat_last_eq_stat (happ)",
+          "excerpt": "have happ : blockToWord (e.symm (w₀, b)) = blockToWord w₀ ++ [b] := by"
+        }
+      ]
+    },
+    {
+      "declaration": "snake stat-weight Fin.snoc product decomposition: hswap in snakeMarkovChain.stat_sum_one and hcollapse in sum_snakeStatWeight_last_eq_pathWeight",
+      "start_line": 506,
+      "end_line": 522,
+      "excerpt": "have hprod : ∏ i : Fin m, M.trans ((Fin.snoc q₀ q' : Fin (m + 2) → Q) i.castSucc.castSucc)",
+      "problem": "Two proofs expand `snakeStatWeight M (Fin.snoc q₀ q') (Fin.snoc w₀ b)` by the same steps. Both unfold with `Fin.prod_univ_castSucc`, rewrite the head, last and next-to-last entries (`h0`, `hlast`/`hl1`, `hlast2`/`hl2`), and prove the same `hprod` with `hsuc : i.castSucc.succ = i.succ.castSucc` and `Fin.snoc_castSucc`. The final `ring` step is also the same. The two copies are lines 506-522 and 609-622. They differ only in how they name the variables and whether `w` is a snoc.",
+      "proposed_change": "Add one lemma before `snakeMarkovChain`: `snakeStatWeight_snoc (M) (q₀ : Fin (m+1) → Q) (q' : Q) (w₀ : Fin m → Bool) (b : Bool) : snakeStatWeight M (Fin.snoc q₀ q' : Fin (m+2) → Q) (Fin.snoc w₀ b : Fin (m+1) → Bool) = snakeStatWeight M q₀ w₀ * M.trans (q₀ (Fin.last m)) b q'`. Prove it once with `Fin.prod_univ_castSucc` and the `hprod` argument. `hswap` then reduces to `rw [snakeStatWeight_snoc]` after `Fintype.sum_prod_type`. In `hcollapse`, the `eqS.symm (q₀, r)`/`w` instance needs `w = Fin.snoc w₀ (w (Fin.last m))`, which follows from `Fin.snoc_init_self` (a Mathlib lemma; check its exact name and form). Then `snakeStatWeight_snoc` closes the goal.",
+      "benefit": "The product reindexing, which is the delicate part of both proofs, is stated and proved once. Both `hswap` and `hcollapse` lose about 15 lines of low-level `Fin` casting, and the intent (appending one transition multiplies the weight by one factor) becomes readable.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "sum_snakeStatWeight_last_eq_pathWeight (hcollapse)",
+          "excerpt": "have hprod : ∏ i : Fin m, M.trans ((Fin.snoc q₀ r : Fin (m + 2) → Q) i.castSucc.castSucc)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "snakeMarkovChain (stat_sum_one, hswap)",
+          "excerpt": "simp only [snakeStatWeight, eqS, ewS, Equiv.coe_fn_symm_mk, Fin.prod_univ_castSucc]"
+        }
+      ]
+    },
+    {
+      "declaration": "Repeated local equivalences: `SnakeState M 0 ≃ Q`, `(Fin 1 → Q) ≃ Q`, `(Fin (m+2) → Q) ≃ (Fin (m+1) → Q) × Q`, `(Fin (m+1) → Bool) ≃ (Fin m → Bool) × Bool`",
+      "start_line": 478,
+      "end_line": 497,
+      "excerpt": "let eqS : (Fin (m + 2) → Q) ≃ (Fin (m + 1) → Q) × Q :=",
+      "problem": "The same `Equiv` is rebuilt, with the same `left_inv`/`right_inv` proofs, in several theorems. `SnakeState M 0 ≃ Q` is built at lines 175-182 and 283-290. `(Fin 1 → Q) ≃ Q` is built at 468-472 and 562-566. `eqS` is built at 478-487 and 577-586. The snoc split for `Fin (m+1) → Bool` is built as `ewS` at 488-497 and as `e` at 776-785. Each `let` is proved with `Fin.lastCases`/`simp` and re-unfolded with `simp only [..., e, Equiv.coe_fn_symm_mk]`, so any fix has to be made in several places.",
+      "proposed_change": "Define three top-level equivalences once. First, `snakeStateZeroEquiv M : SnakeState M 0 ≃ Q`. Second, `finOneArrowEquiv` for `(Fin 1 → α) ≃ α`, or Mathlib's existing `Equiv.funUnique (Fin 1) α` if it unifies. Third, a generic `snocSplitEquiv (α) (m) : (Fin (m+1) → α) ≃ (Fin m → α) × α`, defined from `Fin.snoc` and `Fin.init` or via `Fin.snocEquiv` composed with `Equiv.prodComm`. Prove the apply/symm-apply simp lemmas once. Replace the eight `let` blocks with these, and use `Equiv.sum_comp`/`Fintype.sum_prod_type` as before.",
+      "benefit": "This removes about 60 lines of boilerplate. The proofs then show the actual summation argument instead of re-proving a bijection each time. A statement like `eqS.symm (q₀, q') = Fin.snoc q₀ q'` is stated once and reused with `simp`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "sum_snakeStatWeight_last_eq_pathWeight",
+          "excerpt": "let eqS : (Fin (m + 2) → Q) ≃ (Fin (m + 1) → Q) × Q :="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "snake_stat_stationary",
+          "excerpt": "let e : SnakeState M 0 ≃ Q :="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "sum_snakeStat_last_eq_stat (hstat_step)",
+          "excerpt": "let e : (Fin (m + 1) → Bool) ≃ (Fin m → Bool) × Bool :="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Data/Fin/Tuple/Basic.lean",
+          "declaration": "Fin.snocEquiv",
+          "excerpt": "def snocEquiv (α : Fin (n + 1) → Type*) : α (last n) × (∀ i, α (castSucc i)) ≃ ∀ i, α i where"
+        }
+      ]
+    },
+    {
+      "declaration": "sum_snakeStatWeight_last_eq_pathWeight (hsplit/hite) and cylProb_blockToWord_append_eq_sum_snake (hsplit/hite): regroup a sum by the last state",
+      "start_line": 628,
+      "end_line": 648,
+      "excerpt": "have hsplit : (∑ q₀ : Fin (m + 1) → Q,",
+      "problem": "Two proofs use the same regrouping identity. A sum `∑ q, f q * g (q (Fin.last _))` is rewritten as `∑ r, (∑ q, if q (Fin.last _) = r then f q else 0) * g r`. The pointwise step is `Finset.sum_eq_single (q (Fin.last _))` with `ite_eq_right`/`zero_mul`. After that come `simp_rw [hite]`, `Finset.sum_comm`, and `← Finset.sum_mul`. The blocks at 628-648 and 694-714 are identical up to the choice of f and g. In the first, f = `snakeStatWeight M · w₀` and g = `fun s ↦ M.trans s (w (Fin.last m)) r`. In the second, f = `snakeStatWeight M · w` and g = `fun r ↦ M.transOut r b`. `hq_eq` in `sum_min_transOut_le_sum_cylProb` is a third variant of the same grouping idea.",
+      "proposed_change": "State a general lemma, for example `sum_mul_comp_eq_sum_fiber {ι Q : Type*} [Fintype ι] [Fintype Q] [DecidableEq Q] (φ : ι → Q) (f : ι → ℝ) (g : Q → ℝ) : ∑ i, f i * g (φ i) = ∑ r, (∑ i, if φ i = r then f i else 0) * g r`. Prove it once with `Finset.sum_comm` and `Finset.sum_eq_single (φ i)`. Alternatively, a Mathlib fibre-sum lemma such as `Finset.sum_fiberwise` may serve as the base, after `Finset.sum_filter`. Both `hsplit` blocks then become `sum_mul_comp_eq_sum_fiber (fun q ↦ q (Fin.last _)) _ _`. The `@ite ... Classical.propDecidable` forms can be matched with `classical`.",
+      "benefit": "Two roughly 20-line blocks collapse into single applications of a lemma whose statement says what is happening. The `Classical.propDecidable` instance plumbing is confined to one place. The `sum_eq_single` boilerplate no longer has to be repeated in each new proof of this kind.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2406.18383/Papers/arxiv_2406_18383/GammaBetaDiff.lean",
+          "declaration": "cylProb_blockToWord_append_eq_sum_snake",
+          "excerpt": "have hsplit : (∑ q : Fin (ℓ + 1) → Q,"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 16,
+    "cache_creation_input_tokens": 51803,
+    "cache_read_input_tokens": 329820,
+    "output_tokens": 9668,
+    "output_tokens_details": {
+      "thinking_tokens": 2191
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 51803
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.25920150000000003,
+  "duration_ms": 65668,
+  "turns": 16,
+  "attempts": 1,
+  "judged": "2026-12-07T17:50:37",
+  "unit": "file",
+  "source_sha256": "78a9191b2215f2f8424ad4b0d07f78c40e5c0911226a86136ca3cd3c2275d864",
+  "rubric": "repeated-proof-machinery"
+}

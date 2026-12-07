@@ -1,0 +1,110 @@
+{
+  "id": "paperlib-file-0015",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file. I also checked the related Mathlib API for interval extension (`Set.IccExtend`, `ContinuousMap.IccExtend`, `Set.projIcc`). The clearest repeats are the exp-span coefficient flattening and the clamp extension. The span_induction repeat is weaker, because the second use works inside `C(Set.Icc a b, ℝ)`, so reusing the first lemma needs a `Submodule.map_span`-style bridge. I did not compile any of the proposed rewrites.",
+  "findings": [
+    {
+      "declaration": "PaperLib.Real.isTauberWiener_exp and private exists_inner_ridge_approx_pointwise (expInnerSubalgebra element → finite exponential sum)",
+      "start_line": 406,
+      "end_line": 419,
+      "excerpt": "obtain ⟨coeff, hcoeff⟩ := Finsupp.mem_span_range_iff_exists_finsupp.mp",
+      "problem": "Two proofs repeat the same nontrivial argument. Each takes an element `u` of `expInnerSubalgebra K`, picks a `Finsupp` coefficient family, and sets `supp := coeff.support`. Each then builds `Fintype.equivFinOfCardEq` with `Fin supp.card`, rewrites `u x` through `Finsupp.sum`, `ContinuousMap.coe_sum`, `Finset.sum_apply` and `Finset.sum_coe_sort`, proves `hterm`, and closes with `Fintype.sum_equiv`. The second copy (lines 800–817) also adds a `Fin.cons 0 ...` padding step. Only the target space differs (`H = ℝ` versus a general `H`).",
+      "proposed_change": "Add a private lemma next to `expInnerSubalgebra`. Statement: `lemma exists_fin_expInner_of_mem_span (K : Set H) {u : C(K, ℝ)} (hu : u ∈ Submodule.span ℝ (Set.range (expInnerAtom K))) : ∃ (m : ℕ) (α : Fin m → ℝ) (w : Fin m → H), ∀ x : K, u x = ∑ i, α i * Real.exp ⟪w i, (x : H)⟫_ℝ`. Proof sketch: do the current Finsupp, `supp`, `e` and `Fintype.sum_equiv` argument once. Alternatively, use `Finsupp.sum` with `Finsupp.mem_span_range_iff_exists_finsupp` and `Finset.sum_coe_sort`.\n\nIn `isTauberWiener_exp`, take `H := ℝ`. Use `w` as the `lam` argument and `0` as `θ`, with `inner` reducing by `mul_comm`, and finish with `abs_sub_comm`/`norm_lt_iff` as at present.\n\nIn `exists_inner_ridge_approx_pointwise`, obtain `(m, α, w)` from the lemma. Then take `R := m + 1` with a zero-padded head. Alternatively, handle `m = 0` separately, or remove the padding if positivity of `R` can be obtained differently. The `hu_eq` block then disappears.",
+      "benefit": "The Finsupp-to-Fin flattening is written and maintained once. Each theorem then shows only its own mathematics: the 1-D lifting in the exp case, and the per-direction ridge approximation in the multivariate case. The two near-identical 15-line coefficient blocks go away.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Approximation/OperatorApproximation/TauberWiener.lean",
+          "declaration": "PaperLib.Real.isTauberWiener_exp",
+          "excerpt": "Finsupp.sum, ContinuousMap.coe_sum, Finset.sum_apply, ← Finset.sum_coe_sort supp]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Approximation/OperatorApproximation/TauberWiener.lean",
+          "declaration": "PaperLib.Real.exists_inner_ridge_approx_pointwise",
+          "excerpt": "Finsupp.sum, ContinuousMap.coe_sum, Finset.sum_apply, ← Finset.sum_coe_sort supp]"
+        }
+      ]
+    },
+    {
+      "declaration": "PaperLib.Real.isTauberWiener_of_contDiff_not_polynomial and PaperLib.Real.isTauberWiener_relu (clamp extension of f : C(Set.Icc a b, ℝ))",
+      "start_line": 463,
+      "end_line": 470,
+      "excerpt": "let clamp : ℝ → Set.Icc a b := fun t ↦\n    ⟨max a (min b t), le_max_left a _, max_le hab (min_le_left b t)⟩",
+      "problem": "The same machinery appears at lines 463–470 and 489–490, and again at 514–523. It extends `f` from `Set.Icc a b` to all of `ℝ` by clamping. Each use then proves continuity of the extension with `Continuous.subtype_mk` or `fun_prop`, and proves agreement on `Icc` with `Subtype.ext (by simp [..., min_eq_right x.2.2, max_eq_right x.2.1])`. The `heavisideStep` proof (line 599) defines the same `proj` a third time. Mathlib already provides this extension.",
+      "proposed_change": "Add a lemma such as `private lemma exists_continuous_extension_Icc {a b : ℝ} (hab : a ≤ b) (f : C(Set.Icc a b, ℝ)) : ∃ F : ℝ → ℝ, Continuous F ∧ ∀ x : Set.Icc a b, F x = f x`. Proof sketch: take `F := Set.IccExtend hab f`, so `F = (ContinuousMap.IccExtend hab f : C(ℝ, ℝ))` is continuous, and use `Set.IccExtend_of_mem`. Alternatively, state the lemma for the extension as `C(ℝ, ℝ)`.\n\nIn the smooth proof, set `ψ y := F (y.ofLp 0)`. Continuity follows from `hF.comp (EuclideanSpace.proj 0).continuous`, and `hψ_eq` follows from the lemma. In `isTauberWiener_relu`, replace `clamp`, `hclamp`, `hF` and `hFx` by the lemma. The `heavisideStep` proof can use `F` as well. It still needs the clamp-value computation for the grid point `t k`; `Set.IccExtend_of_mem` or `Set.projIcc_of_mem` covers that.",
+      "benefit": "This removes three hand-rolled copies of the clamp definition and its two obligations (continuity and value on `Icc`). It makes the compact-interval-to-ℝ reduction explicit and reusable, and it reuses a maintained Mathlib construction.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Approximation/OperatorApproximation/TauberWiener.lean",
+          "declaration": "PaperLib.Real.isTauberWiener_relu",
+          "excerpt": "congrArg f (Subtype.ext (by simp [clamp, min_eq_right x.2.2, max_eq_right x.2.1]))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Approximation/OperatorApproximation/TauberWiener.lean",
+          "declaration": "PaperLib.Real.isTauberWiener_heavisideStep",
+          "excerpt": "let proj : ℝ → Set.Icc a b := fun u ↦"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Order/Interval/Set/ProjIcc.lean",
+          "declaration": "Set.IccExtend_of_mem",
+          "excerpt": "theorem IccExtend_of_mem (f : Icc a b → β) (hx : x ∈ Icc a b) : IccExtend h f x = f ⟨x, hx⟩"
+        }
+      ]
+    },
+    {
+      "declaration": "PaperLib.Real.mem_ridgeSubmodule_iff_exists_ridgeComb and PaperLib.Real.isTauberWiener_iff_dense_of_continuous (hu_rc)",
+      "start_line": 272,
+      "end_line": 288,
+      "excerpt": "refine Submodule.span_induction ?_ ?_ ?_ ?_\n        (show u ∈ Submodule.span ℝ (Set.range atom) from hu_span)",
+      "problem": "The `hu_rc` block repeats, almost step for step, the span-induction proof at lines 132–143 that membership in a span of atoms gives a ridge combination. Both prove the singleton atom case with `![1], ![p.1], ![p.2]`, the zero case with width 0, the sum case with `Fin.append` plus `ridgeComb_append`, and the scalar case with `α • c` plus `ridgeComb_smul`. Only the ambient space differs (`ℝ → ℝ` versus `C(Set.Icc a b, ℝ)`).",
+      "proposed_change": "Reuse `mem_ridgeSubmodule_iff_exists_ridgeComb` for the dense-span direction. Either show that the span of `atom` is the image of `ridgeSubmodule g` under the linear restriction map `(ℝ → ℝ) → C(Icc a b, ℝ)`, using `Submodule.map_span`, or prove one generic lemma. A generic version: for any `ℝ`-linear map `T` from `ℝ → ℝ` into a space `V`, and any `u ∈ span (range (T ∘ atomFn))`, `u = T (ridgeComb ...)`. The `hu_rc` induction then disappears and the first lemma becomes the single place where the closure properties of ridge combinations are used.",
+      "benefit": "It removes a roughly 15-line duplicate induction. Future changes to the parametrization of ridge combinations would need to be made in only one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Approximation/OperatorApproximation/TauberWiener.lean",
+          "declaration": "PaperLib.Real.mem_ridgeSubmodule_iff_exists_ridgeComb",
+          "excerpt": "exact ⟨M + N, Fin.append c₁ c₂, Fin.append lam₁ lam₂, Fin.append θ₁ θ₂,"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/Approximation/OperatorApproximation/TauberWiener.lean",
+          "declaration": "PaperLib.Real.isTauberWiener_iff_dense_of_continuous",
+          "excerpt": "exact ⟨M + N, Fin.append c₁ c₂, Fin.append l₁ l₂, Fin.append θ₁ θ₂, fun x ↦ by"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 42578,
+    "cache_read_input_tokens": 172995,
+    "output_tokens": 6408,
+    "output_tokens_details": {
+      "thinking_tokens": 1459
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 42578
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.18784450000000003,
+  "duration_ms": 49961,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:30:13",
+  "unit": "file",
+  "source_sha256": "cb64cf097c2c950e6e98397f968263cc30c030f8b2649f66ea8fa7cefb7c0086",
+  "rubric": "repeated-proof-machinery"
+}

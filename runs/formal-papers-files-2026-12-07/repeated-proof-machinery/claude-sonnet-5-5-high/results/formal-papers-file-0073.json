@@ -1,0 +1,110 @@
+{
+  "id": "formal-papers-file-0073",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and compared the repeated blocks against each other. I checked the line numbers with Grep and Read. I also checked Mathlib's Language API for existing lemmas that would cover the repeated parts. I did not compile any of the proposed lemmas, so every statement and sketch below is untested. In particular, the count-step lemma and the concat variant of the step projection need type-level care.",
+  "findings": [
+    {
+      "declaration": "mtr_alt_inl_iff / mtr_alt_inr_iff (and the same step projection inside mtr_concat_inl_split)",
+      "start_line": 322,
+      "end_line": 461,
+      "excerpt": "private theorem mtr_alt_inl_iff (B : EffectiveBooleanAlgebra A P) (r₁ r₂ : CRegex P)",
+      "problem": "These two ~70-line theorems are the same proof with `inl` and `inr` swapped. The nontrivial step is repeated in each. It projects a step of `positionCA (.alt r₁ r₂)` from a left (or right) position onto a step of the component automaton, and lifts one back. Each time this is done by rewriting with `mkGuardAction_alt_inl_inl` on the guard and then on the action pointwise, via a `congrArg (fun x ↦ x.2.apply ...)` block. It appears as `hstep₁` and `hstep` in `mtr_alt_inl_iff`, as `hstep₂` and `hstep` in `mtr_alt_inr_iff`, and again as `hstep₁` in `mtr_concat_inl_split` (about line 565). The concat copy is identical except that the `alt` lemma names become the `concat` ones. The nil case of the induction, which rebuilds `α = β` from the two halves, is also duplicated. Any change to `mkGuardAction` or `pos_step_iff` has to be fixed in at least four places.",
+      "proposed_change": "Add one step-level lemma per side, for example\n`step_alt_inl_iff : (positionCA B (.alt r₁ r₂)).Step (some (Sum.inl p₁), α) a cfg ↔ ∃ v₁ α₁, cfg = (some (Sum.inl v₁), Sum.elim α₁ (α ∘ Sum.inr)) ∧ (positionCA B r₁).Step (some p₁, α ∘ Sum.inl) a (some v₁, α₁)`,\nand the mirror `step_alt_inr_iff`.\nProof sketch: use `pos_step_iff` on both sides, `mem_followList_alt_iff` to select the `inl` edge, and `mkGuardAction_alt_inl_inl` / `mkGuardAction_alt_inl_inr` to compare guards and actions coordinatewise through `Sum.elim`.\nThe same lemma stated for `.concat` can be proved from the alt guard-action lemmas, since `mkGuardAction_concat_inl_inl` is already proved by `mkGuardAction_alt_inl_inl`. It would replace `hstep₁` in `mtr_concat_inl_split` and `mtr_concat_inl_lift`.\n`mtr_alt_inl_iff` and `mtr_alt_inr_iff` then reduce to an induction that rewrites with the step lemma and the `α = β` reconstruction. That reconstruction can also be factored into a `Sum`-split helper, `α = β` from agreement on `inl` and `inr`.",
+      "benefit": "The roughly 70 duplicated lines per side shrink to short inductions. The `mkGuardAction` bookkeeping lives in one place and is reused by the alt and concat proofs. A reader can check the inl and inr cases once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "mtr_alt_inr_iff",
+          "excerpt": "have hstep₂ : (positionCA B r₂).Step (some p₂, α ∘ Sum.inr) a"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "mtr_concat_inl_split",
+          "excerpt": "have hstep₁ : (positionCA B r₁).Step (some p₁, α ∘ Sum.inl) a"
+        }
+      ]
+    },
+    {
+      "declaration": "mtr_count_decompose (hbw₁), mtr_count_build, mtr_count_lift_s, positionCA_language (count case, haw₁)",
+      "start_line": 1010,
+      "end_line": 1014,
+      "excerpt": "have hbw₁ : b :: w₁ ∈ Acceptor.language (positionCA B s) - 1 := by",
+      "problem": "For a counter-free body `s`, the proofs repeatedly convert between `a :: w ∈ language (positionCA B s) - 1` and a position-to-position run with `initAssign` on both ends. The conversion has to rewrite with `hassign_s` and discharge the trivial exit guard with `hempty.elim`. The forward direction is written out twice, as `hbw₁` in `mtr_count_decompose` and as `haw₁` in the count case of `positionCA_language`. The backward direction is written twice in `mtr_count_build`. In the zero case it reads `rw [hassign_s (initStepAssign s p), hassign_s β] at hmtr`, and the succ case has the same line for `β₁`. Each site also re-derives `hempty` and `hassign_s`, which are the same three lines at four theorem heads (lines 949, 1028, 1064, 1402).",
+      "proposed_change": "Prove once, under `hs : s.countingHeight = 0`, a lemma such as\n`mem_sub_one_cons_iff_counterFree : a :: w ∈ Acceptor.language (positionCA B s) - 1 ↔ ∃ p ∈ firstList s, a ∈ B.denote (predOf s p) ∧ ∃ q ∈ lastList s, (positionCA B s).toLTS.MTr (some p, CounterAutomaton.initAssign) w (some q, CounterAutomaton.initAssign)`.\nProof sketch: use `Language.mem_sub`, `Language.mem_one`, `mem_language_positionCA_cons_iff`, and the fact that `Assign (CounterVar s)` is a subsingleton by `isEmpty_counterVar_of_height_zero`, so `initStepAssign s p`, any `β`, and `initAssign` coincide. The exit condition is vacuous.\nAlso add `assign_eq_initAssign_of_height_zero hs : ∀ α, α = initAssign`, replacing the four local `hassign_s` copies.\nThen `hbw₁` and `haw₁` become `(mem_sub_one_cons_iff_counterFree hs).mpr ⟨v, hv', hb, q₁, hq₁, hmtr_s⟩`. The two `obtain … rw [hassign_s …]` lines in `mtr_count_build` become `obtain ⟨p, hp, ha, q, hq, hmtr⟩ := (mem_sub_one_cons_iff_counterFree hs).mp hw`.",
+      "benefit": "The invariant that counter-free bodies act as plain NFAs is stated once. The four count proofs only talk about positions and words. `Language.mem_sub`, `Language.mem_one` and `cons_ne_nil` plumbing disappears from the callers.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "positionCA_language (count case)",
+          "excerpt": "have haw₁ : a :: w₁ ∈ Acceptor.language (positionCA B s) - 1 := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "mtr_count_build",
+          "excerpt": "rw [hassign_s (initStepAssign s p), hassign_s β] at hmtr"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "mtr_count_lift_s",
+          "excerpt": "have hassign_s : ∀ (α : Assign (CounterVar s)), α = CounterAutomaton.initAssign := by"
+        }
+      ]
+    },
+    {
+      "declaration": "mtr_count_lift_s / mtr_count_build (hstep_inc) / mtr_count_decompose (hact_eq)",
+      "start_line": 1039,
+      "end_line": 1052,
+      "excerpt": "    refine (pos_step_iff B (.count s l h hlh)).mpr ⟨.normal, v,",
+      "problem": "The count automaton has a single counter, indexed by `Sum.inl ()`, and an empty second summand. Every proof that steps it has to rebuild a one-counter step by hand: `intro c; cases c with | inl u => cases u; … | inr c' => exact hempty.elim c'`. After that, it has to rewrite with `mkGuardAction_count_normal` or `mkGuardAction_count_inc`. This is done separately for the guard and the action. It appears for `.normal` in `mtr_count_lift_s` (1042-1052), for `.incLoop` in `hstep_inc` (1102-1115), and in the decompose direction as the two `hact_eq` blocks (968-973 and 991-997). Both directions of the same characterization are proved ad hoc four times.",
+      "proposed_change": "Add a lemma that characterizes a step from a constant assignment of the count automaton, given `hh : h ≠ 0`.\nFor example, state `Step (some p, fun _ ↦ k) a (some v, α') ↔ ∃ ek, (p, ek, v) ∈ followList (.count s l h hlh) ∧ a ∈ B.denote (predOf _ v) ∧ (ek = .incLoop → (k : ℕ∞) < h) ∧ α' = fun _ ↦ (if ek = .incLoop then k + 1 else k)`.\nThe hypothesis `hs` is not needed for this, but the edge kinds are `.normal` or `.incLoop` by `counterFree_followList_kind_normal`.\nProof sketch: use `pos_step_iff`, `Sum.elim`-style case split on the single counter with `isEmpty_counterVar_of_height_zero`, then `mkGuardAction_count_normal` and `mkGuardAction_count_inc` together with `CounterPred.eval_ltUpper`.\nThe `hact_eq` blocks and the guard and action goals of `mtr_count_lift_s` and `hstep_inc` then reduce to instantiating this lemma.",
+      "benefit": "The single-counter step semantics is checked once, so the counter bookkeeping stops cluttering the language-level arguments. The shared lemma makes the `hlt` guard fact and the `k + 1` update explicit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "mtr_count_build",
+          "excerpt": "cases u; dsimp only; rw [mkGuardAction_count_inc hh]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2606.26679/Papers/arxiv_2606_26679/PositionCAEquiv.lean",
+          "declaration": "mtr_count_decompose",
+          "excerpt": "| inl u => cases u; exact congrArg (fun x ↦ x.2.apply k) (mkGuardAction_count_normal hh p v)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 59657,
+    "cache_read_input_tokens": 229685,
+    "output_tokens": 9535,
+    "output_tokens_details": {
+      "thinking_tokens": 4072
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 59657
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.26748099999999997,
+  "duration_ms": 64799,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:51:42",
+  "unit": "file",
+  "source_sha256": "d4e3128cd8f0159d9fc0260affea20a66d7c3a1250d676118481772fbabc2b04",
+  "rubric": "repeated-proof-machinery"
+}

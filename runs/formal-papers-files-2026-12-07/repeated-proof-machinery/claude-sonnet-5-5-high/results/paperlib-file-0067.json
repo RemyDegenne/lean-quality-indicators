@@ -1,0 +1,105 @@
+{
+  "id": "paperlib-file-0067",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file. Checked the block-diagonal algebra lemmas, the repeated Kalman-gain transpose and inverse-of-scalar-identity proofs, and the repeated Posterior/Kalman identification. I did not compile any replacement lemma. The proposed lemma statements are sketches and may need small adjustments (e.g. `Fintype`/`DecidableEq` instance arguments). The Mathlib `Matrix.inv_smul` lemma is stated with `⅟k`, so rewriting it would need `invOf_eq_inv`. The two `hLT` and `inv_smul_one` duplications are small, so I rank them as weaker than the block-diagonal one.",
+  "findings": [
+    {
+      "declaration": "blockDiagNoiseCov_mulVec / blockDiagNoiseCov_mul / blockDiagNoiseCov_mul_stackedObsMatrix",
+      "start_line": 390,
+      "end_line": 419,
+      "excerpt": "rw [Matrix.mul_apply, Fintype.sum_prod_type, Finset.sum_eq_single j]\n  · simp [Matrix.mul_apply]\n  · intro j' _ hj'; exact Finset.sum_eq_zero fun m _ ↦ by simp [Ne.symm hj']\n  · intro hj; exact absurd (Finset.mem_univ j) hj",
+      "problem": "Three private lemmas each re-prove the same fact. A sum over `Fin k × ny` against a block-diagonal row collapses to a single block. Each does `Fintype.sum_prod_type`, then `Finset.sum_eq_single p.1`, then a vanishing argument for the off-block terms using `if p₁.1 = p₂.1`, then a `Finset.mem_univ` side goal. The boilerplate is copied three times (lines 394-397, 403-406, 416-419), and a fourth variant appears inside `blockDiagNoiseCov_mul` for the off-diagonal case. The same pattern is also used in `transpose_stackedObsMatrix_mulVec_inv_blockDiagNoiseCov`.",
+      "proposed_change": "Add one private lemma, e.g. `sum_blockDiagNoiseCov_mul (M : Fin k → Matrix ny ny ℝ) (p : Fin k × ny) (f : Fin k × ny → ℝ) : ∑ q, blockDiagNoiseCov M p q * f q = ∑ i, M p.1 p.2 i * f (p.1, i)`. Proof: `rw [Fintype.sum_prod_type, Finset.sum_eq_single p.1]`; the main term is `simp`, and the other blocks vanish because the `if` condition is false. Then `blockDiagNoiseCov_mulVec` is `simp [Matrix.mulVec, dotProduct]` plus this lemma with `f = v`. `blockDiagNoiseCov_mul_stackedObsMatrix` is the lemma with `f q = K q.1 q.2 l`. `blockDiagNoiseCov_mul` is the lemma with `f q = blockDiagNoiseCov B q p₂`; after the `(p.1,i)` specialisation this reduces to `Matrix.mul_apply` on the block, with a case split on `p₁.1 = p₂.1`, so the off-diagonal case becomes a single `simp`. The same lemma also handles the `Matrix.mulVec` step in `transpose_stackedObsMatrix_mulVec_inv_blockDiagNoiseCov`.",
+      "benefit": "The single-block collapse argument is stated and proved once. The three (arguably four) block-diagonal lemmas become short corollaries. This removes the repeated `Finset.sum_eq_single` / `sum_eq_zero` / `mem_univ` scaffolding and makes any change to `blockDiagNoiseCov` (e.g. its definition) a one-place fix.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/OptimalDesign/BayesianLinear.lean",
+          "declaration": "blockDiagNoiseCov_mulVec",
+          "excerpt": "rw [Fintype.sum_prod_type, Finset.sum_eq_single p.1]\n  · simp\n  · intro j' _ hj'; exact Finset.sum_eq_zero fun i₂ _ ↦ by simp [Ne.symm hj']"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/OptimalDesign/BayesianLinear.lean",
+          "declaration": "blockDiagNoiseCov_mul",
+          "excerpt": "rw [Finset.sum_eq_single p₂.1]\n    · simp [Matrix.mul_apply]\n    · intro j _ hj; exact Finset.sum_eq_zero fun m _ ↦ by simp [hj]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/OptimalDesign/BayesianLinear.lean",
+          "declaration": "blockDiagNoiseCov_mul_stackedObsMatrix",
+          "excerpt": "· intro j' _ hj'; exact Finset.sum_eq_zero fun m _ ↦ by simp [Ne.symm hj']"
+        }
+      ]
+    },
+    {
+      "declaration": "bayesLinear_neg_log_joint_completion_of_squares and integral_toReal_klDiv_bayesLinearPost_eq_bayesExpectedInfoGain (local `hLT`)",
+      "start_line": 645,
+      "end_line": 647,
+      "excerpt": "have hLT : Lᵀ = S⁻¹ * K * Γ₀ := by\n    dsimp only [L]; rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.transpose_transpose,\n      hS.inv.isHermitian.isSymm.eq, hΓ₀.isHermitian.isSymm.eq, Matrix.mul_assoc]",
+      "problem": "Both proofs re-derive that the transpose of the Kalman gain `L = Γ₀ * Kᵀ * (K Γ₀ Kᵀ + Γₙ)⁻¹` equals `S⁻¹ * K * Γ₀`. The three-step rewrite uses symmetry of `Γ₀` and `S⁻¹`. It is copied verbatim at lines 645-647 and 1033-1035, in two long proofs that each also rebuild the same `hΓ₀_inv`/`hS` inverse facts and the `Lᵀ * Γ₀⁻¹ * L` algebra. The symmetry of `S` and `Γ₀` is the nontrivial input.",
+      "proposed_change": "Add a private lemma next to `gain_eq_postCov_mul_inv`: `transpose_gain {Γ₀} (K) {Γₙ} (hΓ₀ : Γ₀.PosDef) (hΓₙ : Γₙ.PosDef) : (Γ₀ * Kᵀ * (K * Γ₀ * Kᵀ + Γₙ)⁻¹)ᵀ = (K * Γ₀ * Kᵀ + Γₙ)⁻¹ * K * Γ₀`. Its proof is the existing three-line rewrite, with `hS := posDef_kalmanInnovCov K hΓ₀.posSemidef hΓₙ`. Both `hLT` instances become `transpose_gain K hΓ₀ hΓₙ`. The shared `Lᵀ * Γ₀⁻¹ * L` / `S⁻¹ * S` cancellation could also be factored, since `hmul` in `htr₂` and `hLPL` do the same `Γ₀ * Γ₀⁻¹` and `S⁻¹ * S` manipulation.",
+      "benefit": "The two large proofs no longer carry identical symmetry bookkeeping. The gain-transpose fact gets a named, reusable statement, and a reader sees that both the completion-of-squares and the expected-KL computations rely on the same fact.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/OptimalDesign/BayesianLinear.lean",
+          "declaration": "integral_toReal_klDiv_bayesLinearPost_eq_bayesExpectedInfoGain",
+          "excerpt": "have hLT : Lᵀ = S⁻¹ * K * Γ₀ := by\n    dsimp only [L]; rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.transpose_transpose,\n      hS.inv.isHermitian.isSymm.eq, hΓ₀.isHermitian.isSymm.eq, Matrix.mul_assoc]"
+        }
+      ]
+    },
+    {
+      "declaration": "bayesLinearPostCov_smul_sq (local `hD`) and inv_smul_one_fin_two",
+      "start_line": 1201,
+      "end_line": 1203,
+      "excerpt": "have hD : ((c ^ 2) • (1 : Matrix ny ny ℝ))⁻¹ = (c ^ 2)⁻¹ • (1 : Matrix ny ny ℝ) := by\n      refine Matrix.inv_eq_right_inv ?_\n      rw [Matrix.smul_mul, Matrix.mul_smul, one_mul, smul_smul, mul_inv_cancel₀ hc2, one_smul]",
+      "problem": "The inverse of a scalar multiple of the identity is proved twice. `bayesLinearPostCov_smul_sq` (general `ny`, scalar `c^2`) and the private `inv_smul_one_fin_two` (`Fin 2`, scalar `c`, lines 1245-1248) have the same `inv_eq_right_inv` proof with the same rewrite chain. The second is only a `Fin 2`-specialised copy placed 50 lines later. The invariance proof also contains a second copy of the same `Matrix.mul_inv_rev` + scalar `1` trick that `bayesLinearPostCov_stackedObsMatrix_smul` does with `D`.",
+      "proposed_change": "Make one general private lemma before `bayesLinearPostCov_smul_sq`: `inv_smul_one {n} [Fintype n] [DecidableEq n] {c : ℝ} (hc : c ≠ 0) : (c • (1 : Matrix n n ℝ))⁻¹ = c⁻¹ • 1`. Alternatively, use Mathlib's `Matrix.inv_smul` (stated with `⅟k`) together with `Matrix.inv_one`. Use it for `hD` (with `c := c^2`) and replace `inv_smul_one_fin_two` by it at lines 1266, 1293 and 1312 (`Fin 2` is an instance). Even better, `hinv_scale` can be a direct instance of `Matrix.inv_smul (c^2) (h : IsUnit S.det)`, avoiding the `show … * S` detour.",
+      "benefit": "One proof of the scalar-identity inverse is shared by the general invariance theorem and all three `Fin 2` witnesses, and the `Fin 2`-only copy disappears. The SNR-scaling proof gets shorter.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Statistics/OptimalDesign/BayesianLinear.lean",
+          "declaration": "inv_smul_one_fin_two",
+          "excerpt": "refine Matrix.inv_eq_right_inv ?_\n  rw [Matrix.smul_mul, Matrix.mul_smul, one_mul, smul_smul, mul_inv_cancel₀ hc, one_smul]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/LinearAlgebra/Matrix/NonsingularInverse.lean",
+          "declaration": "Matrix.inv_smul",
+          "excerpt": "theorem inv_smul (k : α) [Invertible k] (h : IsUnit A.det) : (k • A)⁻¹ = ⅟k • A⁻¹"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 61752,
+    "cache_read_input_tokens": 189328,
+    "output_tokens": 7079,
+    "output_tokens_details": {
+      "thinking_tokens": 1648
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 61752
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.24411879999999997,
+  "duration_ms": 44301,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:48:31",
+  "unit": "file",
+  "source_sha256": "3f13888415fb31d32f24dcd08897c4ad68e34f883cf81d6958735efe790870ff",
+  "rubric": "repeated-proof-machinery"
+}

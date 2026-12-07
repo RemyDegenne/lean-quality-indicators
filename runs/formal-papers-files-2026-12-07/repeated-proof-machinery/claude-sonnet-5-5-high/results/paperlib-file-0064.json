@@ -1,0 +1,79 @@
+{
+  "id": "paperlib-file-0064",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, with attention to the proof bodies in berryEsseen_smallBall_aux, the corollary l3_div_l2, the witness theorem and the counterexample. Confirmed line numbers with Grep and Read. Other repeated pieces were judged too small or routine: the duplicated `h1` bound in the counterexample, the Rademacher `integral_map` rewrites in the witness, and the repeated `X j = fun ω ↦ …` rewrites (which I mention only as a possible add-on). I did not compile the proposed helper lemmas. They follow standard Mathlib lemmas (`Finset.sum_range`, `Fintype.sum_equiv`, `Real.sqrt_pos`), but the exact proof terms are untested.",
+  "findings": [
+    {
+      "declaration": "ProbabilityTheory.berryEsseen_smallBall_aux (hsum_X, hV_eq, hsum_cube_eq)",
+      "start_line": 123,
+      "end_line": 157,
+      "excerpt": "rw [Finset.sum_range]\n    have hfin : ∑ j : Fin n, ∫ ω, |X j ω| ^ 3 ∂P =",
+      "problem": "The same re-indexing argument is proved three times in a row: a sum over `Finset.range n` of a function padded by `dite`/`X j` becomes a sum over `Fin n` via `Finset.sum_range`, then over `ι` via `Fintype.sum_equiv e.symm _ _ fun _ ↦ rfl`. Each block spells out its own `hfin` statement and its own `Finset.sum_congr rfl … dite_eq_left j.isLt` step. Only the summand differs: `a k * ξ k ω`, `a k ^ 2 * ∫ ξ k ^ 2`, and `|a k| ^ 3 * ∫ |ξ k| ^ 3`. The `X`-to-`ξ` bookkeeping is also repeated in `hX_aem`, `hX_mean` and `hX_int3`, each with its own `hEq : X j = fun ω ↦ a (e.symm ⟨j,hj⟩) * ξ (e.symm ⟨j,hj⟩) ω`. That is another copy of the `dite_eq_left` step.",
+      "proposed_change": "Add a private helper next to the other private lemmas:\n\n`private lemma sum_range_eq_sum_of_equiv {ι M : Type*} [Fintype ι] [AddCommMonoid M] {n : ℕ} (e : ι ≃ Fin n) (f : ℕ → M) (g : ι → M) (hf : ∀ j (hj : j < n), f j = g (e.symm ⟨j, hj⟩)) : ∑ j ∈ Finset.range n, f j = ∑ k : ι, g k`.\n\nProof sketch: `rw [Finset.sum_range]`, then `Finset.sum_congr rfl fun j _ ↦ hf j j.isLt`, then `Fintype.sum_equiv e.symm _ _ fun _ ↦ rfl`.\n\nThen `hsum_X`, `hV_eq` and `hsum_cube_eq` each become `sum_range_eq_sum_of_equiv e _ _ fun j hj ↦ …`. The `hf` argument is `dite_eq_left hj` for `hsum_X`. For `hV_eq` and `hsum_cube_eq` it is the existing `funext`/`simp [X, dite_eq_left hj, …]` then `integral_const_mul` step, with the `Fin n` coercions removed.\n\nOptionally, add `have hXe : ∀ j (hj : j < n), X j = fun ω ↦ a (e.symm ⟨j,hj⟩) * ξ (e.symm ⟨j,hj⟩) ω` once and reuse it in `hX_aem` and `hX_mean`, and in the two `hsq`/`hcb` rewrites.",
+      "benefit": "The three 10-line copies of the sum re-indexing shrink to one lemma plus three short `hf` obligations. A reader sees that only the per-term identity changes, and a change to the `X`/`Fin n` encoding is made in one place. The very long `berryEsseen_smallBall_aux` proof also gets shorter.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/AntiConcentration/LinearSmallBall.lean",
+          "declaration": "berryEsseen_smallBall_aux (hV_eq)",
+          "excerpt": "rw [hfin]\n    exact Fintype.sum_equiv e.symm _ _ fun _ ↦ rfl"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/AntiConcentration/LinearSmallBall.lean",
+          "declaration": "berryEsseen_smallBall_aux (hsum_X)",
+          "excerpt": "Finset.sum_congr rfl fun j _ ↦ dite_eq_left j.isLt"
+        }
+      ]
+    },
+    {
+      "declaration": "ProbabilityTheory.berryEsseen_smallBall_aux and ProbabilityTheory.measureReal_abs_sum_mul_sub_le_l3_div_l2 (hB_nonneg)",
+      "start_line": 254,
+      "end_line": 260,
+      "excerpt": "have hB_nonneg : 0 ≤ B := by\n    have hne : Nonempty ι := by\n      by_contra hempty\n      rw [not_nonempty_iff] at hempty\n      simp [Finset.univ_eq_empty] at hsum_a_sq_pos\n    obtain ⟨k₀⟩ := hne\n    exact (integral_nonneg fun ω ↦ pow_nonneg (abs_nonneg (ξ k₀ ω)) 3).trans (hmom3 k₀)",
+      "problem": "The same argument that `B ≥ 0` is proved twice, once in `berryEsseen_smallBall_aux` and once in `measureReal_abs_sum_mul_sub_le_l3_div_l2`. It shows that `ι` is nonempty because `0 < √(∑ a k ^ 2)`, picks `k₀`, and bounds `B` below by the nonnegative third moment of `ξ k₀`. The two copies differ only in the name of the positivity hypothesis (`hsum_a_sq_pos` versus a locally derived `hsum_pos`).",
+      "proposed_change": "Factor out a private lemma in the `SmallBall` section:\n\n`private lemma nonneg_of_third_moment_le {P : Measure Ω} {ξ : ι → Ω → ℝ} {B : ℝ} (hmom3 : ∀ k, ∫ ω, |ξ k ω| ^ 3 ∂P ≤ B) {a : ι → ℝ} (ha : 0 < √(∑ k : ι, a k ^ 2)) : 0 ≤ B`.\n\nProof sketch: derive `0 < ∑ a k ^ 2` with `Real.sqrt_pos.mp`, get `Nonempty ι` as in the current blocks (or via `Finset.univ_nonempty_iff` and `Finset.sum_empty`), pick `k₀`, and conclude with `integral_nonneg` and `hmom3 k₀`.\n\nBoth sites become `have hB_nonneg := nonneg_of_third_moment_le hmom3 ha`, or the lemma is used directly where `hB_nonneg` is consumed.",
+      "benefit": "The nonemptiness-from-positive-norm argument and the moment-nonnegativity argument are stated once. The two theorems no longer carry seven-line copies of the same side lemma, and any later variant of the bound can reuse it.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Probability/AntiConcentration/LinearSmallBall.lean",
+          "declaration": "measureReal_abs_sum_mul_sub_le_l3_div_l2",
+          "excerpt": "have hsum_pos : 0 < ∑ k : ι, a k ^ 2 := Real.sqrt_pos.mp ha\n    have hne : Nonempty ι := by\n      by_contra hempty\n      rw [not_nonempty_iff] at hempty\n      simp [Finset.univ_eq_empty] at hsum_pos"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 24952,
+    "cache_read_input_tokens": 53578,
+    "output_tokens": 5026,
+    "output_tokens_details": {
+      "thinking_tokens": 1253
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 24952
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1180098,
+  "duration_ms": 32097,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:47:15",
+  "unit": "file",
+  "source_sha256": "3e4ca3e42c099ed7e63158713ca693f4821b552d36ebb0268f918580bad1df0e",
+  "rubric": "repeated-proof-machinery"
+}

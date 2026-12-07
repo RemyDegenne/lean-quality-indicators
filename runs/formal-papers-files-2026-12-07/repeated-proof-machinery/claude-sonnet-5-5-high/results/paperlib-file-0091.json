@@ -1,0 +1,126 @@
+{
+  "id": "paperlib-file-0091",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole target file and the related sources. I inspected the `hhalf` block, `hright`/`hleft`, the density-continuity blocks, and the zero-set pullback blocks. I also read `ConeSphericalMetric.continuousAt_density`, which is private, and grepped for other copies of the continuity argument elsewhere in PaperLib. I did not run Lean, so every proposed lemma is a sketch that has not been compiled. The statements are stated under the hypotheses actually in scope. I did not report the repeated `AnalyticAt` extraction (lines 141, 322, 790, 872) or the `eventually_ne` boilerplate, because each is short.",
+  "findings": [
+    {
+      "declaration": "strebelDensityOf_eventuallyEq_roundSphere_pullback (hhalf, `g t = c * exp t` and `g t = c * exp (-t)` branches)",
+      "start_line": 432,
+      "end_line": 571,
+      "excerpt": "let H : Set ℂ := B ∩ {t : ℂ | t.re < -Real.log ‖c‖}",
+      "problem": "The two branches of `hhalf` (`hplus` and `hminus`) are the same ~70-line argument with `t` replaced by `-t`. Each branch repeats these steps:\n- derive `hcu` and `hcpos`;\n- define the half-disk `H` and prove it open;\n- prove `H` convex with the same `eq_or_lt_of_le`/`linear_combination` computation;\n- prove `hH_ball` from `Real.exp_lt_exp` and `mul_inv_cancel₀`;\n- prove `huH`;\n- identify `D.φ p (c*exp ±t) = v t` via `mdifferentiableOn_eqOn_of_eventuallyEq`;\n- prove `h0notH` and `hc_ge` (`1 ≤ ‖c‖`);\n- conclude with `mapsTo_φ` and `leftInvOn`.\nA fix in one branch has to be copied by hand into the other. The two copies already differ in small ways: `neg_lt_neg`, `Complex.neg_re`, and an extra `change`/`linarith`.",
+      "proposed_change": "Prove the `exp t` case once as a private lemma. For example, `half_disk_of_exp`, over a fixed `B = ball 0 δ`, with `v : ℂ → ℂ` differentiable on `B`, `D`, `p`, `C` and `g = fun t ↦ D.ψ p (v t)` as in the proof. Its hypotheses are `hCo : IsOpen C`, `huC : u ∈ C` and `hg : ∀ t ∈ C, g t = c * exp t`, plus `hv0 : v 0 = z₀`, `hU : ∀ p, ↑z₀ ∉ D.U p` and `huU`. Its conclusion is `1 ≤ ‖c‖ ∧ u.re < -log ‖c‖ ∧ ∀ t ∈ B, t.re < -log ‖c‖ → ↑(v t) ∈ D.U p ∧ D.ψ p ↑(v t) = c * exp t`. The proof sketch is the current `hplus` branch: set `H := B ∩ {re < -log ‖c‖}`, which is convex because it is a ball intersected with a half-plane, and show `exp`-image-in-ball. Then use identity-theorem uniqueness of `φ ∘ (c exp)` and `v`, and read off `1 ≤ ‖c‖` from `0 ∉ H`.\n\nThe `exp (-t)` branch reduces to this lemma by the reflection `t ↦ -t`. Apply it to `v' t := v (-t)`, or to `ball`-symmetric `C`, and transport the half-disk conclusion with `Complex.neg_re`. Alternatively, state the lemma with a sign `ε ∈ {1,-1}` and `g t = c * exp (ε * t)`. In either case the lemma is stated once and `hhalf` becomes two short calls, which removes about 70 lines.",
+      "benefit": "This removes the duplicated half-disk/convexity/identity-theorem argument. A future change to the geometry, such as a different `δ` shrinking, only has to be made once. The sign symmetry also becomes explicit, instead of being hidden in two near-identical blocks.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "strebelDensityOf_eventuallyEq_roundSphere_pullback (plus branch)",
+          "excerpt": "have hH_ball : ∀ t ∈ H, c * Complex.exp t ∈ ball (0 : ℂ) 1 := fun t ht ↦ by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "strebelDensityOf_eventuallyEq_roundSphere_pullback (minus branch)",
+          "excerpt": "have hH_ball : ∀ t ∈ H, c * Complex.exp (-t) ∈ ball (0 : ℂ) 1 := fun t ht ↦ by"
+        }
+      ]
+    },
+    {
+      "declaration": "strebelDensityOf_eventuallyEq_roundSphere_pullback (`hright` and `hleft`)",
+      "start_line": 579,
+      "end_line": 686,
+      "excerpt": "obtain ⟨pPos, cPos, _, hcPosge, hlogPos, hforPos⟩ := hprobe (δ / 2) (by linarith) le_rfl",
+      "problem": "`hright` and `hleft` are the same density argument mirrored across the imaginary axis. Each has an inner `hprobe` with the same shape. It builds a small open set `Sr`, shows its image is nonempty and open, applies `D.dense_iUnion.inter_open_nonempty`, picks a ring domain, and applies `hhalf`. Each then runs the same `‖c‖ = 1` contradiction. That contradiction takes `r₁ = min (log ‖c‖/2) (δ/2)`, probes again, uses `pairwise_disjoint` to get `p₁ = p`, cancels `exp` to get `c₁ = c`, and finishes with `linarith`. Only the sign conventions (`t.re > 0` versus `< 0`, `exp (-t)` versus `exp t`) differ. Both `hprobe` blocks and both `hcPos1`/`hcNeg1` blocks are about 50 lines of near-identical reasoning.",
+      "proposed_change": "Prove a lemma `one_norm_of_probe`, with these hypotheses:\n- a family `Φ : ℝ → P × ℂ → Prop` indexed by `r`;\n- `hprobe : ∀ r, 0 < r → r ≤ δ/2 → ∃ p c, 1 ≤ ‖c‖ ∧ log ‖c‖ < r ∧ ∀ t ∈ B, t ∈ halfdisk(log ‖c‖) → ↑(v t) ∈ D.U p ∧ D.ψ p ↑(v t) = c * exp (±t)`;\n- `D.pairwise_disjoint`.\nIts conclusion is `∃ p, ∃ c, ‖c‖ = 1 ∧ ∀ t ∈ B, 0 < re (±t) → ↑(v t) ∈ D.U p ∧ D.ψ p ↑(v t) = c * exp (±t)`. A lower-friction alternative is to prove `hright` once, then obtain `hleft` by applying it to the reflected chart `t ↦ v (-t)`, which satisfies the same hypotheses with `-t` in place of `t`.\n\nProof sketch:\n- Take `r = δ/2` to get `(p, c)`, and `t₀ = ±δ/2`.\n- If `‖c‖ > 1`, take `r₁ = min (log ‖c‖/2) (δ/2)` and probe again to get `(p₁, c₁)`.\n- Disjointness gives `p₁ = p` and cancelling `exp t₀` gives `c₁ = c`.\n- This contradicts `log ‖c₁‖ < r₁ ≤ log ‖c‖/2`.\n\nFactor the shared `Sr`-probe separately in the same way, parameterised by the open half-disk.",
+      "benefit": "The load-bearing density-forces-unit-modulus argument is written and checked once. The mirror symmetry is explicit, instead of being duplicated through ~100 lines. Adjusting the `r₁`/`δ` bookkeeping would otherwise need two parallel edits.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "hright (inside strebelDensityOf_eventuallyEq_roundSphere_pullback)",
+          "excerpt": "let r₁ : ℝ := min (Real.log ‖cPos‖ / 2) (δ / 2)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "hleft (inside strebelDensityOf_eventuallyEq_roundSphere_pullback)",
+          "excerpt": "let r₁ : ℝ := min (Real.log ‖cNeg‖ / 2) (δ / 2)"
+        }
+      ]
+    },
+    {
+      "declaration": "strebelConeMetric_pullback (hcontL / hcontR) and strebelDensityOf_asymptotic_coe (hcont)",
+      "start_line": 1076,
+      "end_line": 1089,
+      "excerpt": "have hcontL : ContinuousAt gL.density z := by",
+      "problem": "The same argument is written twice back to back, for `gL` and `gR`, and a third time at lines 907–914 for `strebelDensityOf D`. The argument turns positivity plus `ContDiffAt` of `log ∘ density` into continuity of the density. It builds `∀ᶠ w, 0 < density w` from the open complement of the finite divisor support pulled back along `OnePoint.continuous_coe`, then composes `Real.continuous_exp` with `smooth_log_density.continuousAt` and `congr`s using `Real.exp_log`. The identical lemma `ConeSphericalMetric.continuousAt_density` already exists, and so does `eventually_density_pos`. Both are `private` in `ConeSphericalMetric.lean`, so this file cannot use them. The same reasoning has also been copied into several other files, e.g. `ConeRingDomains.lean` (`hcont₁`) and `ConeMetricCompact.lean` (`hcontL`).",
+      "proposed_change": "Make `ConeSphericalMetric.continuousAt_density` public (drop `private`). Its statement is `(g : ConeSphericalMetric) {z : ℂ} (hz : (z : OnePoint ℂ) ∉ g.divisor.support) : ContinuousAt g.density z`. Replace lines 1076–1089 by `have hcontL := gL.continuousAt_density hz` and `have hcontR := gR.continuousAt_density hzR`. In `strebelDensityOf_asymptotic_coe`, either reuse it through the constructed metric, or prove the analogous `strebelDensityOf` continuity lemma once and call it from both places.",
+      "benefit": "This removes about 15 duplicated lines here, and the same copy-pasted pattern in other files. The continuity-from-positive-smooth-log fact has one maintained proof. The main equivariance proof is shorter and easier to read.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/ConeSphericalMetric.lean",
+          "declaration": "ConeSphericalMetric.continuousAt_density",
+          "excerpt": "(Real.continuous_exp.continuousAt.comp (g.smooth_log_density z hz).continuousAt).congr"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "strebelDensityOf_asymptotic_coe",
+          "excerpt": "exact (Real.continuous_exp.continuousAt.comp hcd.continuousAt).congr"
+        }
+      ]
+    },
+    {
+      "declaration": "strebelConeMetric (hinv_zero, hdiv_inv0) and strebelConeMetric_pullback (hiff)",
+      "start_line": 959,
+      "end_line": 971,
+      "excerpt": "QuadraticDifferential.localMultiplicity_diffeomorph]",
+      "problem": "`hinv_zero` (for `invGL`) and `hiff` (for a general `A`, lines 1055–1064) both prove the same fact: the zeros of `q.pullback (mobiusDiffeomorph A)` are the preimage of the zeros of `q`. Both use the identical `rw` chain of two `mem_zeroFinset_iff`, `order_pullback` with its `Eventually.of_forall … contMDiff.mdifferentiable` side condition and `not_eventuallyConst_diffeomorph`, and `localMultiplicity_diffeomorph`. The follow-up `by_cases` on membership with `fourThreePiDivisor_apply_of_mem`/`notMem` is also repeated: `hdiv_inv0` at 972–980 and the tail of `hdiv_eq`. `invGL` is just a special case of `A`, so the first copy is a specialisation of the second.",
+      "proposed_change": "Prove one lemma, for example `mem_zeroFinset_pullback_mobius`, stating `(hq : IsUnitFourSimpleZeroStrebel q) (A : GL (Fin 2) ℂ) (x : OnePoint ℂ) : x ∈ (q.pullback (mobiusDiffeomorph A)).zeroFinset ↔ A • x ∈ q.zeroFinset`. Its proof is the current `hiff` proof, using `hq` to supply `hst'` and `hst` (here `hst` would be `Classical.choose_spec` data, so state it from `IsStrebelOn` hypotheses). A companion lemma `strebelConeDivisorOf_pullback_mobius`, stating `strebelConeDivisorOf (q.pullback (mobiusDiffeomorph A)) x = strebelConeDivisorOf q (A • x)`, would absorb the `by_cases` block. Then `hinv_zero` follows by `x = 0` with `invGL • 0 = ∞`, and `hdiv_inv0` is the companion lemma at `x = 0`. In `strebelConeMetric_pullback`, `hdiv_eq` is the companion lemma plus `strebelConeMetric_divisor` rewrites.",
+      "benefit": "Both uses call one lemma, so the main definition and the equivariance theorem lose their inline order-pullback bookkeeping. The result is also reusable by any other Möbius-equivariance statement about the divisor. The `strebelConeMetric` term becomes shorter and the `invGL`-specific proof disappears.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "strebelConeMetric_pullback (hiff)",
+          "excerpt": "have hiff : x ∈ (q.1.pullback (mobiusDiffeomorph A)).zeroFinset ↔"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/StrebelDessinModuli/StrebelConeMetric.lean",
+          "declaration": "strebelConeMetric (hinv_zero)",
+          "excerpt": "have hinv_zero : ((0 : ℂ) : OnePoint ℂ) ∈ q_inv.zeroFinset ↔"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 59293,
+    "cache_read_input_tokens": 283659,
+    "output_tokens": 7993,
+    "output_tokens_details": {
+      "thinking_tokens": 1190
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 59293
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2565524,
+  "duration_ms": 62054,
+  "turns": 9,
+  "attempts": 1,
+  "judged": "2026-12-07T17:58:54",
+  "unit": "file",
+  "source_sha256": "0a26ce7b7c6592651cdd4d15ddd4b360d103a368b510107d8d4e9749900d9435",
+  "rubric": "repeated-proof-machinery"
+}

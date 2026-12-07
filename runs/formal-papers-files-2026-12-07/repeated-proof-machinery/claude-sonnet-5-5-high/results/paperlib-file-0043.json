@@ -1,0 +1,79 @@
+{
+  "id": "paperlib-file-0043",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file with attention to repeated reasoning. Most repetition is routine: the boilerplate for m and E_win, the hH1 steps, the sum-of-indicator rewrites, and the offDiag card ≤ t^2 bounds. I excluded those as short calculations. I report two repeated blocks that qualify. The first is the powerset expansion of ∏(1+f) inside shortWindow_singular_exp_avg_le. The second is the two copies of the Fin n ⊕ Fin n ≃ Fin (2*n) equivalence in doubleForm_avg_eq_sq. I confirmed Finset.prod_one_add in Mathlib. I did not compile any replacement.",
+  "findings": [
+    {
+      "declaration": "shortWindow_singular_exp_avg_le (two hexp_prod blocks: ∏ over Q x ij and ∏ over P)",
+      "start_line": 443,
+      "end_line": 450,
+      "excerpt": "have hexp_prod : ∏ p ∈ Q x ij, (1 + 2 * A * (p : ℝ)⁻¹) =\n              ∑ S ∈ (Q x ij).powerset, ∏ p ∈ S, (2 * A * (p : ℝ)⁻¹) := by\n            rw [Finset.prod_congr rfl fun p _ ↦ add_comm (1 : ℝ) _, Finset.prod_add]\n            simp",
+      "problem": "The same proof appears twice in one long lemma, at lines 443-450 and 568-573. It expands ∏(1+f) as a sum over the powerset, then removes the empty-set term via add_sum_erase, prod_empty and add_sub_cancel_left to get ∏(1+f) - 1 = ∑ over powerset.erase ∅. Both copies re-prove the add_comm / Finset.prod_add / simp expansion by hand, and both repeat the erase-∅ step. Mathlib already has Finset.prod_one_add for the expansion, so the hand proof is redundant. The two copies differ only in the finset (Q x ij vs P) and the function (2*A*p⁻¹ vs 2*A*(p^2)⁻¹).",
+      "proposed_change": "Add one private lemma before the main one:\nprivate lemma prod_one_add_sub_one {ι : Type*} [DecidableEq ι] (s : Finset ι) (f : ι → ℝ) : ∏ i ∈ s, (1 + f i) - 1 = ∑ S ∈ s.powerset.erase ∅, ∏ i ∈ S, f i.\nProof sketch: rw [Finset.prod_one_add, ← Finset.add_sum_erase _ _ (Finset.empty_mem_powerset s), Finset.prod_empty, add_sub_cancel_left].\nThen h2 becomes `prod_one_add_sub_one (Q x ij) (fun p ↦ 2 * A * (p : ℝ)⁻¹)`. The final `_ = 2 * (∏ p ∈ P, ... - 1)` step uses the same lemma with `fun p ↦ 2 * A * ((p : ℝ)^2)⁻¹`, so only hmerge and `congr 1` remain. Both uses live in the same ℝ context with the same imports, since Finset.prod_one_add is in Mathlib.Algebra.BigOperators.Ring.Finset. Alternatively, inline Finset.prod_one_add at both sites.",
+      "benefit": "This removes about 16 lines of duplicated manual expansion from an already ~400-line proof. It states the 'product minus one is a sum over nonempty subsets' fact once and uses Mathlib's lemma instead of the add_comm/prod_add/simp workaround. A reader can see that the two blocks are the same identity.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Ergodic/ShortWindowMajorant.lean",
+          "declaration": "shortWindow_singular_exp_avg_le (second copy)",
+          "excerpt": "have hexp_prod : ∏ p ∈ P, (1 + 2 * A * ((p : ℝ) ^ 2)⁻¹) =\n                ∑ S ∈ P.powerset, ∏ p ∈ S, (2 * A * ((p : ℝ) ^ 2)⁻¹) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Algebra/BigOperators/Ring/Finset.lean",
+          "declaration": "Finset.prod_one_add",
+          "excerpt": "theorem prod_one_add {f : ι → R} (s : Finset ι) :\n    ∏ i ∈ s, (1 + f i) = ∑ t ∈ s.powerset, ∏ i ∈ t, f i"
+        }
+      ]
+    },
+    {
+      "declaration": "doubleForm_avg_eq_sq (equivalences et and esD, with similar eD)",
+      "start_line": 1005,
+      "end_line": 1040,
+      "excerpt": "let et : Fin t ⊕ Fin t ≃ Fin (2 * t) :=\n    { toFun := fun s ↦ match s with\n        | Sum.inl i => ⟨i.val, by omega⟩\n        | Sum.inr i => ⟨t + i.val, by omega⟩",
+      "problem": "`et : Fin t ⊕ Fin t ≃ Fin (2*t)` and `esD : Fin D ⊕ Fin D ≃ Fin (2*D)` are the same construction with t replaced by D. The to/inv maps and the left_inv/right_inv case analysis with the same hnot/hsub/heq omega facts are copied line for line (1005-1022 and 1023-1040). Each is a 17-line proof of a generic fact about n. The eD equivalence just above (Fin (2D) → ZMod N ≃ pairs) repeats the same split-at-n index arithmetic again. Several branches inside doubleForm_admissible repeat the same hnot/hsub facts as well.",
+      "proposed_change": "Introduce one private def before doubleForm_avg_eq_sq:\nprivate def sumEquivFinTwoMul (n : ℕ) : Fin n ⊕ Fin n ≃ Fin (2 * n)\nwith the body currently used for et, stated once with n in place of t. Then write `let et := sumEquivFinTwoMul t` and `let esD := sumEquivFinTwoMul D`. Optionally prove `sumEquivFinTwoMul_inl` and `sumEquivFinTwoMul_inr` simp lemmas, giving values ⟨i, _⟩ and ⟨n+i, _⟩. hprod_split can then rewrite with these instead of unfolding et/esD through `simp [et, esD, ...]`. eD could be derived from esD by an Equiv.arrowCongr / sumArrowEquivProdArrow composition, so the index arithmetic lives in one place. The statement of doubleForm_avg_eq_sq and its hypotheses do not change.",
+      "benefit": "This removes about 17 duplicated lines and the risk that the two copies drift apart. The helper's meaning is visible from its name and type. The main proof shrinks to using the equivalences, and the omega-based bijectivity argument is checked once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Dynamics/Ergodic/ShortWindowMajorant.lean",
+          "declaration": "doubleForm_avg_eq_sq (esD)",
+          "excerpt": "let esD : Fin D ⊕ Fin D ≃ Fin (2 * D) :=\n    { toFun := fun s ↦ match s with\n        | Sum.inl a => ⟨a.val, by omega⟩\n        | Sum.inr a => ⟨D + a.val, by omega⟩"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 60083,
+    "cache_read_input_tokens": 123236,
+    "output_tokens": 5350,
+    "output_tokens_details": {
+      "thinking_tokens": 1592
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 60083
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2160431,
+  "duration_ms": 38338,
+  "turns": 8,
+  "attempts": 1,
+  "judged": "2026-12-07T17:40:40",
+  "unit": "file",
+  "source_sha256": "dfe3fda20d6388569f89de04bb4e70084f8c94418c05ab7cda111a6b86fecd93",
+  "rubric": "repeated-proof-machinery"
+}

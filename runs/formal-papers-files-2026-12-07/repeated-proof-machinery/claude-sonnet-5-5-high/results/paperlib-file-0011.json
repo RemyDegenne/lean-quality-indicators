@@ -1,0 +1,73 @@
+{
+  "id": "paperlib-file-0011",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and the related MultiOutput.lean, where Wire.evalVal_subst and Gate.evalVal_subst are defined. I also searched the circuit directory and Mathlib's Fin/Tuple/Basic.lean for existing Fin.append and castLE helper lemmas. I found one repeated-machinery pattern: the Fin.append segment-index bookkeeping. I did not find a repeated pattern in the other declarations: gateSubst_comp_evalVal_hom is a three-case simp, and the last three theorems are short. I could not compile anything, so the proposed lemmas are untested. Mathlib's `Fin.append_left'` may shorten the castLE half further, but I did not confirm that its implicit proof argument unifies with `Nat.le_add_right`. The gain is modest because each repeated block is only a few lines. It becomes real maintenance cost because the same index conversions are re-proved at five or more sites, and a change to the wire-indexing convention would force edits at each one.",
+  "findings": [
+    {
+      "declaration": "wireSubst_comp_evalVal_hom_gen / wireSubst_comp_evalVal_hom (Fin.append index bookkeeping)",
+      "start_line": 95,
+      "end_line": 130,
+      "excerpt": "have hi : i.castLE (Nat.le_add_right s₁ (s₂ + k)) = Fin.castAdd (s₂ + k) i := Fin.ext rfl\n    rw [hi, Fin.append_left]; rfl",
+      "problem": "Both theorems repeat one piece of index reasoning: `Fin.append u w` evaluated at the `castLE (Nat.le_add_right m n)` index returns `u i`, and evaluated at the shifted index `⟨m + j.val, _⟩` returns `w j`. This is exactly the shape of hg₁/hg₂ in `Wire.evalVal_subst`. Each use re-proves the conversion to `Fin.castAdd`/`Fin.natAdd` by `Fin.ext rfl`, then rewrites with `Fin.append_left` or `Fin.append_right`. It appears in the hg₂₃ construction's append_left/append_right steps (lines 80–90), in the final two bullets of the `_gen` proof (lines 97–105), and in all three bullets of `wireSubst_comp_evalVal_hom` (lines 120–130), which nests the conversion two levels deep. The proofs are long and fragile, and the unnamed `have hi/hj/hl` blocks hide that the same fact is used each time.",
+      "proposed_change": "Add two private lemmas before `wireSubst_comp_evalVal_hom_gen`, with `Fin` and `B` implicit:\n`private lemma append_castLE_nat {B : Type*} {m n : ℕ} (u : Fin m → B) (w : Fin n → B) (i : Fin m) : Fin.append u w (i.castLE (Nat.le_add_right m n)) = u i := Fin.append_left u w i`\n`private lemma append_shift_nat {B : Type*} {m n : ℕ} (u : Fin m → B) (w : Fin n → B) (j : Fin n) : Fin.append u w ⟨m + j.val, Nat.add_lt_add_left j.isLt m⟩ = w j := Fin.append_right u w j`\nBoth should hold by `Fin.append_left`/`Fin.append_right` up to the definitional equality `Fin.ext rfl` already used in the file. If they do not unify directly, prove them with `have : _ = Fin.castAdd n i := Fin.ext rfl; rw [this]`, once.\nThen:\n- The two bullets of the `_gen` proof (lines 97–105) become `exact append_castLE_nat g₂ g₃ i` and `exact append_shift_nat g₂ g₃ j`.\n- In `wireSubst_comp_evalVal_hom`, hg₁ is `(append_castLE_nat (φ ∘ g₁) _ i)`, and hg₂ is `(append_shift_nat _ _ ⟨j, _⟩).trans (append_castLE_nat _ _ j)`. The `_` index arguments need to be the appropriate shifted `Fin` terms.\n- hg₃ is `(append_shift_nat _ _ _).trans (append_shift_nat _ _ l)`. Here the middle index must be shown equal to `⟨s₂ + l, _⟩` by `Fin.ext (by simp)`, or by a `Nat.add_assoc` cast, because the nested index is `s₁ + (s₂ + l)`.\nThe `r < s₂` / `r ≥ s₂` split for hg₂₃ can use the same lemmas, via `Fin.addCases r`.",
+      "benefit": "The Fin.append/castLE/natAdd conversion is proved once and named, instead of being rederived in at least five places across the two theorems. Each bullet becomes a one- or two-step term, and the intent (the appended vector agrees with its segments at the indices `Wire.evalVal_subst` expects) is visible. If the wire-indexing convention in `Wire.subst` changes, only the two helper lemmas need updating.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Computability/Circuit/WireHomomorphism.lean",
+          "declaration": "wireSubst_comp_evalVal_hom_gen",
+          "excerpt": "have hi : i.castLE (Nat.le_add_right s₂ k) = Fin.castAdd k i := Fin.ext rfl\n    rw [hi]\n    exact Fin.append_left g₂ g₃ i"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Computability/Circuit/WireHomomorphism.lean",
+          "declaration": "wireSubst_comp_evalVal_hom",
+          "excerpt": "rw [hl, Fin.append_right, Fin.append_right]; rfl"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Computability/Circuit/MultiOutput.lean",
+          "declaration": "Wire.evalVal_subst",
+          "excerpt": "(hg₂ : ∀ j : Fin k, g₁₂ ⟨s₁ + j.val, Nat.add_lt_add_left j.isLt s₁⟩ = g₂ j)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deps/mathlib-fc4f59e577fe/Mathlib/Data/Fin/Tuple/Basic.lean",
+          "declaration": "Fin.append_left'",
+          "excerpt": "append u v (Fin.castLE (by lia) i) = u i"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 15169,
+    "cache_read_input_tokens": 45615,
+    "output_tokens": 4455,
+    "output_tokens_details": {
+      "thinking_tokens": 1348
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 15169
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.08704999999999999,
+  "duration_ms": 37853,
+  "turns": 6,
+  "attempts": 1,
+  "judged": "2026-12-07T17:28:43",
+  "unit": "file",
+  "source_sha256": "649a34ae07de84df15c69e22b66c41589bdf94457066a37790aaa2c1ffb76d26",
+  "rubric": "repeated-proof-machinery"
+}

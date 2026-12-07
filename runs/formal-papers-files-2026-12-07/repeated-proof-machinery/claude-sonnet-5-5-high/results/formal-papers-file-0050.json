@@ -1,0 +1,105 @@
+{
+  "id": "formal-papers-file-0050",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and focused on `ais_induction_bounds`. Its two branches in the `k+1` case (the AIS-policy upper bound and the arbitrary-policy lower bound) repeat the future-term integral estimate and the integrability and measurability side conditions almost verbatim. The `k+1` case also repeats a measurability composite that appears in `instIsProbabilityMeasureAISNextDist`. I did not check these against the imported `Model` file. I assumed the helpers' hypotheses (`[IsProbabilityMeasure]`, measurability, `Integrable.of_bound`) match what the existing proofs already use. I also did not compile any replacement. The two zero-horizon branches (base case) also share a `hv_hor` block, but it is only about 4 lines, so I did not report it.",
+  "findings": [
+    {
+      "declaration": "ais_induction_bounds (hfuture blocks in the two `k + 1` branches)",
+      "start_line": 367,
+      "end_line": 381,
+      "excerpt": "rw [← integral_sub hint_w hint_v]",
+      "problem": "The upper-bound branch (lines 367-381) and the lower-bound branch (lines 414-428) each prove the same fact in full. If `f g` are integrable under a probability measure and `f y - g y ≤ c` pointwise, then `∫ f - ∫ g ≤ c`. Each repeats `rw [← integral_sub ..]`, then a `calc` with `integral_mono (hint.sub hint) (integrable_const _)` against `∫ _ : Y, bound`, then `_ = bound := by simp`. The only differences are the order of the two integrands and the inductive hypothesis used (`.1` or `.2 μ hμ`). Each copy restates the long integrand expressions twice.",
+      "proposed_change": "Add a general lemma before `ais_induction_bounds`:\n`theorem integral_sub_le_of_forall_le {α : Type*} [MeasurableSpace α] {ν : Measure α} [IsProbabilityMeasure ν] {f g : α → ℝ} {c : ℝ} (hf : Integrable f ν) (hg : Integrable g ν) (h : ∀ y, f y - g y ≤ c) : ∫ y, f y ∂ν - ∫ y, g y ∂ν ≤ c`.\nProof sketch: `rw [← integral_sub hf hg]`. Then `calc ∫ y, (f y - g y) ∂ν ≤ ∫ _, c ∂ν := integral_mono (hf.sub hg) (integrable_const _) h`, followed by `_ = c := by simp`.\nThe upper branch becomes `integral_sub_le_of_forall_le hint_w hint_v fun y' ↦ (ais_induction_bounds P G hAIS hfin k (t + 1) ht1 hkt1 (History.step h a y')).1`. The lower branch becomes the same call with `hint_v hint_w` and `.2 μ hμ`. The `predObsBelief P t (h, a)` measure is a probability measure by the existing instances that the current `simp` already relies on.",
+      "benefit": "This removes about 30 lines of duplicated integral-monotonicity reasoning. Each branch then states only the new mathematical input, the inductive hypothesis. A future change, such as using an `ae` bound, needs one edit instead of two.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.02814/Papers/arxiv_2602_02814/AIS.lean",
+          "declaration": "ais_induction_bounds (lower-bound branch)",
+          "excerpt": "rw [← integral_sub hint_v hint_w]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.02814/Papers/arxiv_2602_02814/AIS.lean",
+          "declaration": "ais_induction_bounds (lower-bound branch)",
+          "excerpt": "integral_mono (hint_v.sub hint_w) (integrable_const _) fun y' ↦"
+        }
+      ]
+    },
+    {
+      "declaration": "ais_induction_bounds (integrability side conditions hint1, hint2, hint_w, hint_v)",
+      "start_line": 349,
+      "end_line": 366,
+      "excerpt": "Integrable.of_bound (hV_meas.comp hstep_y).aestronglyMeasurable",
+      "problem": "Six integrability proofs share one pattern: `Integrable.of_bound <measurable>.aestronglyMeasurable C (.of_forall fun x ↦ by rw [Real.norm_eq_abs]; exact <abs bound>)`. They are `hint1`, `hint2`, and `hint_w`/`hint_v` in both branches (lines 324-331, 349-366, 399-413). `hint_v` is stated identically in both branches (lines 361-366 and 407-413), and only the way measurability is assembled differs. The two `hint_w` blocks differ only in which policy is used (`aisPolicy` versus an arbitrary `μ`). The measurability of `aisPolicy` is passed in explicitly each time.",
+      "proposed_change": "Hoist the policy-independent facts out of the two branches. First, add a local helper before the branch split:\n`have integrable_of_abs_le : ∀ {ν : Measure _} [IsFiniteMeasure ν] {f : _ → ℝ} {C : ℝ}, Measurable f → (∀ x, |f x| ≤ C) → Integrable f ν`, proved by `Integrable.of_bound hf.aestronglyMeasurable C (.of_forall fun x ↦ by rw [Real.norm_eq_abs]; exact hb x)`. Second, state `hint_v` once, parametrised by `a`, outside `refine ⟨?_, ?_⟩`. Third, replace `hint_w` by a single `∀ μ, MeasurableHistoryPolicy μ → ∀ a, Integrable (fun y' ↦ pomdpPolicyValue P μ (t+1) (History.step h a y')) (predObsBelief P t (h, a))`. This is instantiated with `measurable_aisPolicy P G hAIS` in the first branch. `hint1` and `hint2` then follow from `integrable_of_abs_le hV_meas hV_bdd`.",
+      "benefit": "Each integrability fact is proved once and reused, which shortens both branches and makes the `hfuture` step read as a single abstract argument. It also removes the need to keep two near-identical `hint_v` statements in sync.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.02814/Papers/arxiv_2602_02814/AIS.lean",
+          "declaration": "ais_induction_bounds (lower-bound branch)",
+          "excerpt": "(hV_meas.comp ((G.compressMeasurable (t + 1)).comp hstep_a)).aestronglyMeasurable"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.02814/Papers/arxiv_2602_02814/AIS.lean",
+          "declaration": "ais_induction_bounds (hint1)",
+          "excerpt": "Integrable.of_bound hV_meas.aestronglyMeasurable"
+        }
+      ]
+    },
+    {
+      "declaration": "instIsProbabilityMeasureAISNextDist and ais_induction_bounds (measurability of y' ↦ σ_{t+1}(step h a y'))",
+      "start_line": 154,
+      "end_line": 157,
+      "excerpt": "(G.compressMeasurable (t + 1)).comp\n      ((measurable_historyStep t).comp\n        (measurable_const.prodMk (measurable_const.prodMk measurable_id)))",
+      "problem": "The same measurability composite for `fun y' ↦ G.compress (t+1) (History.step h a y')`, and its inner `fun y' ↦ History.step h a y'` part, is rebuilt from scratch five times. It appears in the instance (lines 154-157), `hstep_y` (304-308), `hf_a` (315-318), inside `hint_w` (353-356), and `hstep_a` (396-398). These are the same `measurable_historyStep`/`prodMk`/`compressMeasurable` combination, and the instance itself duplicates what `aisNextDist` needs.",
+      "proposed_change": "Add two small lemmas next to `aisNextDist`. `measurable_historyStep_const (h : History Y A t) (a : A) : Measurable (fun y' : Y ↦ History.step h a y')`, proved by the `measurable_historyStep t` composite. `measurable_compress_step (G : AISGenerator Y A Z) (h : History Y A t) (a : A) : Measurable (fun y' : Y ↦ G.compress (t+1) (History.step h a y'))`, proved by `(G.compressMeasurable _).comp (measurable_historyStep_const h a)`. Use them in the instance, in `hint_v`, in `hf_a` and in `hint_w`. Then delete `hstep_y`, `hf_a` and `hstep_a`. The `hstep_y` copy is stated only for the AIS action, so it is a special case of the general lemma at `a := aisPolicy ..`.",
+      "benefit": "The measurability argument lives in one named place, so changing the `History.step` encoding touches one proof rather than five. The theorem proof has fewer low-level `prodMk` chains, and the instance proof becomes a one-liner plus `Measure.map_apply`.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.02814/Papers/arxiv_2602_02814/AIS.lean",
+          "declaration": "ais_induction_bounds (hf_a)",
+          "excerpt": "have hf_a : Measurable (fun y' : Y ↦ G.compress (t + 1) (History.step h a y')) :="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2026/arxiv/2602.02814/Papers/arxiv_2602_02814/AIS.lean",
+          "declaration": "ais_induction_bounds (hstep_a)",
+          "excerpt": "have hstep_a : Measurable (fun y' : Y ↦ History.step h a y') :="
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 25782,
+    "cache_read_input_tokens": 22906,
+    "output_tokens": 5348,
+    "output_tokens_details": {
+      "thinking_tokens": 1455
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 25782
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1202336,
+  "duration_ms": 35434,
+  "turns": 3,
+  "attempts": 1,
+  "judged": "2026-12-07T17:42:46",
+  "unit": "file",
+  "source_sha256": "0e9dba9de4b2bd743938464cdf021a6c87ed0598a36a4141fc50df2264d834d7",
+  "rubric": "repeated-proof-machinery"
+}

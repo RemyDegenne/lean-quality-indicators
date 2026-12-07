@@ -1,0 +1,94 @@
+{
+  "id": "paperlib-file-0061",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file. The two global optimality proofs (parallelGaussianSumRate_le_waterfill, eq_waterfillAlloc_of_isMax_parallelGaussianSumRate) repeat the same KKT-style summation argument and the same logb/log conversion. The positivity of `1 + g*p/σSq` is re-proved in about eight places. I did not check Mathlib for an existing lemma with this exact shape. Replacement lemma statements are untested sketches, not compiled code. The `c - σSq/g i` unfolding of `waterfillAlloc` is also repeated, but it is routine, so I left it out.",
+  "findings": [
+    {
+      "declaration": "parallelGaussianSumRate_le_waterfill / eq_waterfillAlloc_of_isMax_parallelGaussianSumRate",
+      "start_line": 515,
+      "end_line": 529,
+      "excerpt": "_ = (∑ i : ι, p i - ∑ i : ι, pStar i) / c := by\n              rw [← Finset.sum_div, Finset.sum_sub_distrib]",
+      "problem": "Both optimality theorems run the same argument. They set c := waterfillThreshold and pStar := waterfillAlloc, apply log_ratio_le_sub_div termwise, and sum to get ∑(p-pStar)/c = (∑p - ∑pStar)/c ≤ 0. Both also turn the `parallelGaussianSumRate` (logb) inequality into a sum-of-`Real.log` inequality, using `simp only [Real.logb, ← Finset.sum_div]` plus a division-by-`log 2` step. The first theorem does this at lines 526-529, and the uniqueness theorem does it at lines 556-563 and 564-569. The Jensen theorem (line 629) repeats the logb step a third time. The setup of c, pStar, hc_pos and hsum_eq is also duplicated at 510-514 and 547-550. These blocks carry the real mathematical content, so any change to the proof strategy must be made twice.",
+      "proposed_change": "Add two private lemmas. (1) `parallelGaussianSumRate_le_iff_sum_log`: for any p q, `parallelGaussianSumRate g σSq p ≤ parallelGaussianSumRate g σSq q ↔ ∑ i, Real.log (1 + g i * p i / σSq) ≤ ∑ i, Real.log (1 + g i * q i / σSq)`. Proof: unfold, `simp only [Real.logb, ← Finset.sum_div]`, then `div_le_div_iff_of_pos_right (Real.log_pos one_lt_two)`. (2) `sum_log_sub_le_sum_div` under the hypotheses of the main theorem (hσ, hP : 0 < P, hg_pos, hg, hp_nonneg, hp_sum, with c and pStar as above): `∑ i, (Real.log (1 + g i * p i / σSq) - Real.log (1 + g i * pStar i / σSq)) ≤ ∑ i, (p i - pStar i) / c` and `∑ i, (p i - pStar i) / c ≤ 0`. Proof: Finset.sum_le_sum with log_ratio_le_sub_div, then `← Finset.sum_div, Finset.sum_sub_distrib` and `hp_sum` with `sum_waterfillAlloc_waterfillThreshold_eq`. The first theorem then reduces to `(…iff…).mpr` with `sub_nonpos` and `Finset.sum_sub_distrib`. The uniqueness theorem uses `(…iff…).mp hmax` for `hf_sum` and the same lemma for `hh_sum`, keeping only the equality-case extraction (`Finset.sum_eq_zero_iff_of_nonneg`).",
+      "benefit": "The optimality inequality is proved once. The two theorems shrink to their distinguishing parts: the zero-budget and zero-gain cases in one, equality extraction in the other. The Jensen theorem can reuse the logb lemma. Future edits to the log bound, such as a different tangent-line bound, then touch one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/ChannelCapacity/ParallelGaussianWaterfilling.lean",
+          "declaration": "eq_waterfillAlloc_of_isMax_parallelGaussianSumRate",
+          "excerpt": "have hEq : ∑ j : ι, h j = (∑ j : ι, p j - ∑ j : ι, pStar j) / c := by\n      dsimp only [h]\n      rw [← Finset.sum_div, Finset.sum_sub_distrib]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/ChannelCapacity/ParallelGaussianWaterfilling.lean",
+          "declaration": "eq_waterfillAlloc_of_isMax_parallelGaussianSumRate",
+          "excerpt": "simp only [Real.logb, ← Finset.sum_div] at hmax"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/ChannelCapacity/ParallelGaussianWaterfilling.lean",
+          "declaration": "parallelGaussianSumRate_equalPower_le_jensen",
+          "excerpt": "simp only [Real.logb, ← Finset.sum_div, ← mul_div_assoc]"
+        }
+      ]
+    },
+    {
+      "declaration": "log_ratio_le_sub_div / eq_of_log_ratio_eq_sub_div (also Jensen and asymptotics proofs)",
+      "start_line": 446,
+      "end_line": 450,
+      "excerpt": "have hu : 0 < 1 + g_i * p_i / σSq :=\n    lt_of_lt_of_le zero_lt_one (le_add_of_nonneg_right (div_nonneg (mul_nonneg hg hp) hσ.le))",
+      "problem": "The same fact is re-derived about eight times: `0 < 1 + g * p / σSq` from `0 ≤ g`, `0 ≤ p` and `0 < σSq`. The proof is `lt_of_lt_of_le zero_lt_one (le_add_of_nonneg_right (div_nonneg (mul_nonneg _ _) hσ.le))`. It appears for hu and hv in log_ratio_le_sub_div (446-450), for hu and hv in eq_of_log_ratio_eq_sub_div (462-466), for hx_mem in the Jensen theorem (604-606), and for hA_pos and hB_pos in the asymptotics proof (766-775). Each copy restates the whole expression and one nonnegativity chain, which clutters the main arguments.",
+      "proposed_change": "Add a private lemma `one_add_mul_div_pos {a b σSq : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (hσ : 0 < σSq) : 0 < 1 + a * b / σSq`. Prove it by `positivity`, or by `lt_of_lt_of_le zero_lt_one (le_add_of_nonneg_right (div_nonneg (mul_nonneg ha hb) hσ.le))`. Replace hu, hv, hx_mem, hA_pos and hB_pos with one-line applications, for example `one_add_mul_div_pos hg hp hσ` and `one_add_mul_div_pos (hg i) (div_nonneg hP hn_pos.le) hσ`. For hA_pos the argument is `sub_nonneg.mpr (hP_act i)`. The same lemma also handles the positivity of `1 + g i * p i / σSq` that `parallelGaussianSumRate_nonneg` needs as `1 ≤ …`, via `le_of_lt`.",
+      "benefit": "Removes about 20 lines of repeated nonnegativity bookkeeping and puts the single fact that the rate arguments are positive under one name. The main log-ratio arguments become shorter and easier to read.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/ChannelCapacity/ParallelGaussianWaterfilling.lean",
+          "declaration": "eq_of_log_ratio_eq_sub_div",
+          "excerpt": "lt_of_lt_of_le zero_lt_one (le_add_of_nonneg_right (div_nonneg (mul_nonneg hg.le hp) hσ.le))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/ChannelCapacity/ParallelGaussianWaterfilling.lean",
+          "declaration": "parallelGaussianSumRate_equalPower_le_jensen",
+          "excerpt": "(le_add_of_nonneg_right (div_nonneg (mul_nonneg (hg i) (div_nonneg hP hn_pos.le)) hσ.le))"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/InformationTheory/ChannelCapacity/ParallelGaussianWaterfilling.lean",
+          "declaration": "tendsto_parallelGaussianSumRate_waterfill_sub_equalPower_atTop",
+          "excerpt": "le_add_of_nonneg_right (div_nonneg (mul_nonneg (hg i).le hsub) hσ.le))"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 34458,
+    "cache_read_input_tokens": 67623,
+    "output_tokens": 5555,
+    "output_tokens_details": {
+      "thinking_tokens": 1830
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 34458
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.14846929999999997,
+  "duration_ms": 35072,
+  "turns": 4,
+  "attempts": 1,
+  "judged": "2026-12-07T17:46:26",
+  "unit": "file",
+  "source_sha256": "0cd5410cc1c718897c33387f6f3259295bf2a0474dc50b9d96392e1919c74e20",
+  "rubric": "repeated-proof-machinery"
+}

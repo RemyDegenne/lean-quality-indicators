@@ -1,0 +1,110 @@
+{
+  "id": "formal-papers-file-0036",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and checked the two large passage-to-the-limit proofs, `continuous_vplFixedPointOp` and `existence_zero_damped`, against each other. I also compared the compactness-box argument in `isCompact_closure_vplFixedPointOp_image` with the one in `existence_zero_damped`. I did not run Lean, so the proposed lemmas are untested. The lemma statements and uses are sketched against the hypotheses visible in the file, so small changes may be needed (for example the type of the index and filter, or how `hu_tend` unfolds). I noticed some repetition among the energy-estimate proofs, such as `he_ii` and the `integral_sub`/`integral_add` splitting of `dampedRhs` integrals. I did not report it because it is routine bookkeeping or short calculations. The `M_θ` compact-bound pattern appears twice, but I judged it too short to report.",
+  "findings": [
+    {
+      "declaration": "continuous_vplFixedPointOp (hlim_u / hlim_du) and existence_zero_damped (hlim_u / hlim_du)",
+      "start_line": 590,
+      "end_line": 607,
+      "excerpt": "    filter_upwards [Metric.tendsto_nhds.mp hu η hη] with k hk t ht\n    rw [Real.dist_eq, abs_sub_comm, ODE.PeriodicC1.val_of_mem_Icc _ hp.nonneg ht,",
+      "problem": "Two proofs contain the same argument that convergence in the `C_T^1` norm gives uniform convergence of `val` and `derivVal` on `[0,T]`. The blocks differ only in the name of the sequence (`uSeq` against `u ∘ φ`, `hu` against `hu_tend`). In `existence_zero_damped` they are at lines 820–838. Each block is about 8 lines of `val_of_mem_Icc`, `toFun_sub`, `abs_toFun_le_norm` and `derivFun_sub` rewriting, and it is copied twice per proof, once for `val` and once for `derivVal`. This is nontrivial reasoning about `PeriodicC1`, and it is generic in the sequence.",
+      "proposed_change": "Add one private lemma before `continuous_vplFixedPointOp`:\n`private lemma tendstoUniformlyOn_val_derivVal {T : ℝ} (hT : 0 ≤ T) {ι : Type*} {l : Filter ι} {u : ι → ODE.PeriodicC1 T} {u₀ : ODE.PeriodicC1 T} (hu : Tendsto u l (𝓝 u₀)) : TendstoUniformlyOn (fun k ↦ (u k).val hT) (u₀.val hT) l (Set.Icc 0 T) ∧ TendstoUniformlyOn (fun k ↦ (u k).derivVal hT) (u₀.derivVal hT) l (Set.Icc 0 T)`.\nThe proof is the existing two blocks with `uSeq k` replaced by `u k` and `atTop` by `l`. Then `continuous_vplFixedPointOp` becomes `obtain ⟨hlim_u, hlim_du⟩ := tendstoUniformlyOn_val_derivVal hp.nonneg hu`, using `l := atTop`, `u := uSeq`. `existence_zero_damped` becomes `obtain ⟨hlim_u, hlim_du⟩ := tendstoUniformlyOn_val_derivVal hp.nonneg hu_tend`, with `u := fun k ↦ u (φ k)`; `hu_tend : Tendsto (u ∘ φ) atTop (𝓝 u₀)` should unify with this up to defeq, otherwise add a `show`. No new imports are needed. The `hmean_tend` block at about line 955 uses the same `val_of_mem_Icc`/`abs_toFun_le_norm` pattern and could reuse `.1`.",
+      "benefit": "This removes about 30 duplicated lines. Any future change to the `PeriodicC1` norm API only has to be made in one place. The two main proofs then show only their own steps.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "existence_zero_damped",
+          "excerpt": "    filter_upwards [Metric.tendsto_nhds.mp hu_tend η hη] with k hk t ht\n    rw [Real.dist_eq, abs_sub_comm, ODE.PeriodicC1.val_of_mem_Icc _ hp.nonneg ht,"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "continuous_vplFixedPointOp",
+          "excerpt": "    exact ((uSeq k - u₀).abs_derivFun_le_norm ⟨t, ht⟩).trans_lt (by simpa [dist_eq_norm] using hk)"
+        }
+      ]
+    },
+    {
+      "declaration": "continuous_vplFixedPointOp (htend_P/Q/K) and existence_zero_damped (htend_P/Q/K/G)",
+      "start_line": 625,
+      "end_line": 653,
+      "excerpt": "  have htend_Q : Tendsto (fun k ↦ ODE.meanProjQ T (h k)) atTop (𝓝 (ODE.meanProjQ T h₀)) := by\n    rw [Metric.tendsto_nhds]\n    intro η hη",
+      "problem": "Both proofs show that `P u + Q (N u) + K (N u)` converges when `u_k → u₀` and `‖h_k - h₀‖_{L¹} → 0`, and both do it the same way. The meanProjQ step takes `η*T` against the L¹ limit, rewrites with `abs_of_nonneg`, `meanProjQ_def`, `dist_const` and `intervalMean_sub`, and bounds with `abs_intervalMean_le`. The vplInvOp step takes `δ` from `norm_vplInvOp_sub_le_of_norm_sub_lt` and applies `hK_cont`. `htend_P` and the final `.add` combination are the same too. `existence_zero_damped` repeats them at lines 893–925. The only differences are that `h k` becomes `h (φ k)` and that integrability comes from `hh_ii k` rather than `hequi.1 (h (φ k)) ⟨φ k, rfl⟩`. This is about 30 lines of non-routine epsilon-delta reasoning, copied verbatim.",
+      "proposed_change": "Add a private lemma:\n`private lemma tendsto_proj_add_mean_add_inv {T : ℝ} {p : ℝ → ℝ} (hp : IsPeriodicExponent T p) {ι : Type*} {l : Filter ι} {u : ι → ODE.PeriodicC1 T} {u₀ : ODE.PeriodicC1 T} (hu : Tendsto u l (𝓝 u₀)) {h : ι → ℝ → ℝ} {h₀ : ℝ → ℝ} (hh : ∀ k, IntervalIntegrable (h k) volume 0 T) (hh₀ : IntervalIntegrable h₀ volume 0 T) (hL1 : Tendsto (fun k ↦ ∫ t in (0:ℝ)..T, |h k t - h₀ t|) l (𝓝 0)) : Tendsto (fun k ↦ ODE.PeriodicC1.projP T hp.nonneg (u k) + ODE.meanProjQ T (h k) + ODE.vplInvOp T p (h k)) l (𝓝 (ODE.PeriodicC1.projP T hp.nonneg u₀ + ODE.meanProjQ T h₀ + ODE.vplInvOp T p h₀))`.\nThe proof is the existing `htend_P`, `htend_Q`, `htend_K` followed by `(htend_P.add htend_Q).add htend_K`, with `hh k` in place of `hh_ii k`. In `continuous_vplFixedPointOp`, apply the lemma with `hh_ii hh₀_ii htend_L1`, then `rw [heq_seq, ODE.vplFixedPointOp_def hp.nonneg]; exact this`. In `existence_zero_damped`, apply it with `u := fun k ↦ u (φ k)`, `h := fun k ↦ h (φ k)`, `hh := fun k ↦ hequi.1 (h (φ k)) ⟨φ k, rfl⟩`, `hu_tend`, `htend_L1`, and use the result in `htend_G`.",
+      "benefit": "The two proofs shrink by about 60 lines in total. The common operator-splitting argument becomes a named lemma with a clear statement. A fix to the epsilon-delta estimates is made once. The distinctive part of `existence_zero_damped`, the `ε_n → 0` estimate for `htend_L1`, stands out more.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "existence_zero_damped",
+          "excerpt": "      ← ODE.intervalMean_sub (hequi.1 (h (φ k)) ⟨φ k, rfl⟩) hh₀_ii]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "existence_zero_damped",
+          "excerpt": "    exact hK_cont (hequi.1 (h (φ k)) ⟨φ k, rfl⟩) hk"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "continuous_vplFixedPointOp",
+          "excerpt": "    exact hK_cont (hh_ii k) hk"
+        }
+      ]
+    },
+    {
+      "declaration": "isCompact_closure_vplFixedPointOp_image and existence_zero_damped (K_box construction and membership)",
+      "start_line": 661,
+      "end_line": 680,
+      "excerpt": "  let K_box : Set (ODE.PeriodicC1 T) :=\n    (closure (ODE.PeriodicC1.projP T hp.nonneg '' S) +\n      ODE.PeriodicC1.const T '' Set.Icc (-(T⁻¹ * M₀)) (T⁻¹ * M₀)) +\n    closure (ODE.vplInvOp T p '' (ODE.nemytskiiFun ℓ '' S))",
+      "problem": "Both proofs build the same compact set (closure of `projP` of a bounded set) + (constants in `[-M,M]`) + (closure of `vplInvOp` of an equi-integrable family). Both then show that `P u + Q h + K h` lies in it. The membership step uses `vplFixedPointOp_def`, `Set.add_mem_add`, `subset_closure`, and the bound `|Q h| ≤ T⁻¹ * ∫|h|` via `abs_intervalMean_le` and `mul_le_mul_of_nonneg_left`. In `existence_zero_damped` this is lines 789–813, written out again with `M_q`, `α` and `hdom_all`. Compactness of the box is also built twice, from `isCompact_closure_projP_image`, `constCLM` and `isCompact_closure_vplInvOp_image_of_isEquiIntegrableOn` / `compactInverse_equiv`.",
+      "proposed_change": "Factor out a private lemma, placed after `compactInverse_equiv` or before `isCompact_closure_vplFixedPointOp_image`. Its inputs are a bounded `S : Set (PeriodicC1 T)`, an equi-integrable set `H` of functions, and `M` with `∀ h ∈ H, ∫ |h| ≤ M`. Its conclusion is `IsCompact K_box ∧ ∀ u ∈ S, ∀ h ∈ H, projP u + meanProjQ h + vplInvOp h ∈ K_box`, where `K_box` is written with `T⁻¹ * M`. `isCompact_closure_vplFixedPointOp_image` then instantiates `H := nemytskiiFun ℓ '' S` and `M := M₀` from `exists_bound_integral_abs_of_isEquiIntegrableOn`. `existence_zero_damped` instantiates `S := ball 0 R`, `H := range h` and `M := ∫ α`, with `hdom_all` giving `∫|h n| ≤ ∫ α` by `integral_mono_on`. `hu_mem_box` then reduces to `rw [hfix, vplFixedPointOp_def]` and one application of the lemma.",
+      "benefit": "The compactness-box argument is stated once with its real hypotheses (boundedness, equi-integrability, an L¹ bound). Both proofs then read as 'apply the box lemma', so changes to the fixed-point decomposition stay in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "existence_zero_damped",
+          "excerpt": "  let K_box : Set (ODE.PeriodicC1 T) :=\n    (closure (ODE.PeriodicC1.projP T hp.nonneg '' Metric.ball (0 : ODE.PeriodicC1 T) R) +\n      ODE.PeriodicC1.const T '' Set.Icc (-M_q) M_q) +\n    closure (ODE.vplInvOp T p '' Set.range h)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.04927/Papers/arxiv_2506_04927/AuxiliaryProblems.lean",
+          "declaration": "existence_zero_damped",
+          "excerpt": "    refine Set.add_mem_add (Set.add_mem_add (subset_closure ⟨u n, hu_ball n, rfl⟩) ?_)\n      (subset_closure ⟨h n, ⟨n, rfl⟩, rfl⟩)"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 51816,
+    "cache_read_input_tokens": 138543,
+    "output_tokens": 7810,
+    "output_tokens_details": {
+      "thinking_tokens": 1799
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 51816
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2215103,
+  "duration_ms": 47425,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:38:05",
+  "unit": "file",
+  "source_sha256": "ee7bfec171e5a6e3f936b5e8a7cbc0488b8b07de9aabba36b01e965a616035ff",
+  "rubric": "repeated-proof-machinery"
+}

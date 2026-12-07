@@ -1,0 +1,79 @@
+{
+  "id": "formal-papers-file-0077",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole target file and the related parts of Defs.lean (Young function API, generalizedOrliczBall convexity, continuity, boundedness and tendsto_atTop proofs). Two real duplications of proof machinery turned up between the target's private reduced-set lemmas and Defs.lean. I did not report the final theorems that pass the same square hypotheses twice, because those are thin wrappers. I also did not report the repeated abs triangle step inside the convexity lemma on its own, because it is a short calculation. My proposed lemma statements and proof sketches are untested and use no lemma names I did not see. One uncertainty: the shared lemma must be made non-private in Defs.lean (or moved to a file both import), since `continuous_sum_young_abs` is currently private there.",
+  "findings": [
+    {
+      "declaration": "convex_auxReducedOrliczSet (also measurableSet_auxReducedOrliczSet)",
+      "start_line": 131,
+      "end_line": 163,
+      "excerpt": "exact ((hΦ k.1).monotoneOn (abs_nonneg _)\n      (add_nonneg (mul_nonneg ha (abs_nonneg _)) (mul_nonneg hb (abs_nonneg _))) htri).trans",
+      "problem": "The per-coordinate step is `Φ|a•x+b•y| ≤ a Φ|x| + b Φ|y|`. It combines the triangle inequality with `monotoneOn` and `convexOn.2`, and it is proved in full here. The same argument, including the `hterm`/`htri` block and the final calc (sum_le_sum, sum_add_distrib, mul_sum, then `a*1+b*1=1`), is in `convex_generalizedOrliczBall` in Defs.lean. The sum-continuity induction at lines 168–185 (`Finset.induction_on`, `hk.add ih`, `sum_insert`) copies the private `continuous_sum_young_abs` in Defs.lean. The reduced set only adds a `|p.1|` term, so each of these arguments is proved twice.",
+      "proposed_change": "In Defs.lean add a public lemma, e.g. `IsYoungFunction.map_abs_add_smul_le (hf : IsYoungFunction f) {a b s t : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (hab : a + b = 1) : f |a * s + b * t| ≤ a * f |s| + b * f |t|`. Proof: `abs_add_le` with `abs_mul` and `abs_of_nonneg` gives `|a*s+b*t| ≤ a*|s|+b*|t|`, then `hf.monotoneOn` and `hf.convexOn.2` finish it. Use it for `hterm` in both `convex_generalizedOrliczBall` and `convex_auxReducedOrliczSet`. For the second duplication, make the continuity lemma generic over a finite index type and a continuous coordinate map, e.g. `{X ι} [Fintype ι] (Φ : ι → ℝ → ℝ) (hΦ : ∀ k, IsYoungFunction (Φ k)) {g : X → ι → ℝ} (hg : Continuous g) : Continuous fun x ↦ ∑ k, Φ k |g x k|`. This could also be proved directly with `continuous_finset_sum`. Both `continuous_sum_young_abs` and `hcont_sum` become one-line applications, with `g := Prod.snd` for the reduced set. `convex_auxReducedOrliczSet` then keeps only the `|p.1|` term, the sum calc and the `hterm` call.",
+      "benefit": "Removes about 30 lines of repeated convexity and continuity reasoning. The Young-function convexity inequality lives in one place, so a change to `IsYoungFunction` or to the Orlicz-ball definition is made once, and the reduced-body proof reads as a small extension of the full-body one.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2008/arxiv/0803.0433/Papers/arxiv_0803_0433/Defs.lean",
+          "declaration": "convex_generalizedOrliczBall",
+          "excerpt": "exact ((hf i).monotoneOn (abs_nonneg _)\n      (add_nonneg (mul_nonneg ha (abs_nonneg _)) (mul_nonneg hb (abs_nonneg _))) htri).trans"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2008/arxiv/0803.0433/Papers/arxiv_0803_0433/Defs.lean",
+          "declaration": "continuous_sum_young_abs",
+          "excerpt": "| @insert i s his ih =>\n    have hi : Continuous (fun x : EuclideanSpace ℝ (Fin n) ↦ f i |x i|) :="
+        }
+      ]
+    },
+    {
+      "declaration": "abs_le_of_young_le_one",
+      "start_line": 188,
+      "end_line": 202,
+      "excerpt": "have hmul : f 1 ≤ |s|⁻¹ * f |s| := by\n      simpa [inv_mul_cancel₀ hs_pos.ne'] using\n        hf.map_mul_le (inv_nonneg.mpr hs_pos.le) (inv_le_one_of_one_le₀ hgt.le) hs_pos.le",
+      "problem": "This lemma re-derives the linear lower bound `t * f 1 ≤ f t` for `t ≥ 1` from star-shapedness (`map_mul_le` at `θ = t⁻¹`, multiply by `t`, cancel `t * t⁻¹`). `IsYoungFunction.tendsto_atTop` in Defs.lean proves the same bound inline, with the same `hle`/`hmul` steps, and then divides by `f 1`. The bound is not exposed as a lemma, so it is proved twice.",
+      "proposed_change": "In Defs.lean add `theorem IsYoungFunction.mul_map_one_le (hf : IsYoungFunction f) {t : ℝ} (ht : 1 ≤ t) : t * f 1 ≤ f t`. Prove it with `hf.map_mul_le (θ := t⁻¹) ...` followed by the cancellation. Then `tendsto_atTop` finishes with `(div_le_iff₀ hf1).mp ...` and `.trans (hf.mul_map_one_le ht1)`. Here `abs_le_of_young_le_one` becomes: `|s| ≤ 1` gives the first branch of the `max`; otherwise `hf.mul_map_one_le hgt.le : |s| * f 1 ≤ f |s| ≤ 1`, and `le_div_iff₀` gives `|s| ≤ 1 / f 1`, so the `hs_pos`, `hmul` and `hbound` calc disappears.",
+      "benefit": "The scaling argument is proved once and named. The tail bound behind the finite-volume lemma and the divergence of Young functions depends on one clearly stated lemma, which shortens both proofs and makes them easier to audit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2008/arxiv/0803.0433/Papers/arxiv_0803_0433/Defs.lean",
+          "declaration": "IsYoungFunction.tendsto_atTop",
+          "excerpt": "have hle : f 1 ≤ t⁻¹ * f t := by\n    simpa [inv_mul_cancel₀ ht0.ne'] using\n      hf.map_mul_le (inv_nonneg.mpr ht0.le) (inv_le_one_of_one_le₀ ht1) ht0.le"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 37889,
+    "cache_read_input_tokens": 151887,
+    "output_tokens": 5023,
+    "output_tokens_details": {
+      "thinking_tokens": 1405
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 37889
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1601652,
+  "duration_ms": 34718,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:52:57",
+  "unit": "file",
+  "source_sha256": "8daccda95f17588c91a388db200d36bf3e6a0663ede01af53ca19399affe50ff",
+  "rubric": "repeated-proof-machinery"
+}

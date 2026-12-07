@@ -1,0 +1,115 @@
+{
+  "id": "paperlib-file-0077",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file, focusing on repeated proofs. I confirmed line numbers with Read and compared against FrechetShift.lean and Completion.lean in PaperLib. I did not check that the proposed refactorings compile. Two uncertainties: (1) whether importing `PaperLib.Analysis.SequenceSpace.FrechetShift` into BKSpace.lean causes a cycle. FrechetShift's imports are Completion and DeWilde, and BKSpace imports both, so a cycle looks unlikely. (2) Whether `IsFrechetSpace.of_normed` can be supplied as an instance argument at the call site. I considered the hImg/simpa pattern in the c and c₀ matrix-class characterizations, the `memCSSeq_finset_sum`/`seriesLim_finset_sum` inductions, and the `matrixTransform_matrixTransform_apply` rewrites in the triangle section. I judged these either too different or too short to report.",
+  "findings": [
+    {
+      "declaration": "bddAbove_betaDualNorm_of_memMatrixClass_lp_infty / norm_matrixTransformCLM_lp_infty / norm_matrixTransformCLM_convergentSeq (the `hsup` arguments)",
+      "start_line": 965,
+      "end_line": 1012,
+      "excerpt": "rw [lpToSeqLM_apply]; exact (lp.norm_apply_le_norm ENNReal.top_ne_zero y n).trans h,",
+      "problem": "The sup-norm characterization `‖y‖ ≤ C ↔ ∀ n, ‖ιF y n‖ ≤ C` for `ℓ_∞` is proved with a verbatim copy of the same anonymous term in `bddAbove_betaDualNorm_of_memMatrixClass_lp_infty` and in `norm_matrixTransformCLM_lp_infty`. The `c` version in `norm_matrixTransformCLM_convergentSeq` repeats the same argument through `Subtype.val`. This is a real mathematical argument (coordinate bound via `lp.norm_apply_le_norm`, converse via `lp.norm_le_of_forall_le`), pasted three times into term-mode lambdas, which hides the shared structure.",
+      "proposed_change": "Add private lemmas `lpInfty_norm_le_iff (y : lp (fun _ : ℕ ↦ 𝕜) ∞) (C : ℝ) (hC : 0 ≤ C) : ‖y‖ ≤ C ↔ ∀ n, ‖lpToSeqLM 𝕜 ∞ y n‖ ≤ C`, and a `c` version `convergentSeq_norm_le_iff (y : ConvergentSeq 𝕜) ...` deduced from the `lp` one for `y.1`. The proof of the first is the existing lambda: forward by `lp.norm_apply_le_norm ENNReal.top_ne_zero y n` composed with `h`, backward by `lp.norm_le_of_forall_le hC`. The `c` version is the same proof applied to `y.1` and `cToSeqLM_apply`. Then `bddAbove_betaDualNorm_of_memMatrixClass_lp_infty` and `norm_matrixTransformCLM_lp_infty` both become `(norm_matrixTransformCLM_of_supNorm hE (isBKSpace_lp_infty 𝕜) hA (fun y C hC ↦ lpInfty_norm_le_iff y C hC)).1` and `.2`. `norm_matrixTransformCLM_convergentSeq` uses the `c` lemma.",
+      "benefit": "The characterization of the sup norm is stated and proved once, with a name. The three theorems shrink to one-line wrappers around `norm_matrixTransformCLM_of_supNorm`. A change in how `lp ∞` norms are bounded then needs only one edit.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/BKSpace.lean",
+          "declaration": "norm_matrixTransformCLM_lp_infty",
+          "excerpt": "rw [lpToSeqLM_apply]; exact (lp.norm_apply_le_norm ENNReal.top_ne_zero y n).trans h,"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/BKSpace.lean",
+          "declaration": "norm_matrixTransformCLM_convergentSeq",
+          "excerpt": "rw [cToSeqLM_apply]; exact (lp.norm_apply_le_norm ENNReal.top_ne_zero y.1 n).trans h,"
+        }
+      ]
+    },
+    {
+      "declaration": "frechetMatrixTransformCLM (and matrixTransformCLM)",
+      "start_line": 820,
+      "end_line": 860,
+      "excerpt": "have : IsScalarTower ℝ 𝕜 F := ⟨fun r c x ↦ by",
+      "problem": "`frechetMatrixTransformCLM` rebuilds the coordinatewise closed-graph argument from scratch: `graph = ⋂ n, {p | betaDualCLM … p.1 = coordCLM n p.2}` is closed by `isClosed_eq`. `matrixTransformCLM` (lines 784–798) uses the same row identity `ιF (L z) n = betaDualCLM hE (hA'.1 n) z` and the same coordinate-uniqueness argument in sequential form. `FrechetShift.lean` already proves this generic principle as `IsFrechetSpace.continuous_of_pointwise_coord_continuous`. It takes `φ : ι → F →L[𝕜] G` injective in the sense `Function.Injective (fun y i ↦ φ i y)` and `T : E →ₗ[𝕜] F` with each `φ i ∘ T` continuous. The target also pastes the `Module ℝ`/`IsScalarTower ℝ 𝕜` setup twice (E and F) in one proof. `FrechetShift.lean` has a private lemma `isScalarTower_real_of_rcLike` for exactly that block, and BarrelledDimension.lean uses `IsScalarTower.of_algebraMap_smul fun _ _ ↦ rfl`.",
+      "proposed_change": "Extract a private lemma `matrixTransformLM_coord_eq`: `∀ z, ιF (matrixTransformLM hF hA z) n = betaDualCLM hE (hA'.1 n) z`. It is the existing `hrow` and is used by both CLM constructions. Import `PaperLib.Analysis.SequenceSpace.FrechetShift` and rewrite `frechetMatrixTransformCLM` as `{ L with cont := IsFrechetSpace.continuous_of_pointwise_coord_continuous (φ := hF.coordCLM) (fun y z h ↦ hF.injective (funext fun n ↦ congrFun h n)) L (fun n ↦ …betaDualCLM continuity via the lemma above…) }`, supplying `IsFrechetSpace 𝕜 E` by `IsFrechetSpace.of_normed`. This removes the graph computation and both scalar-tower blocks from the target. `matrixTransformCLM` then reduces to the same coordinate-continuity data. If `FrechetShift` cannot be imported, at least factor the scalar-tower block into one helper (or use `IsScalarTower.of_algebraMap_smul`) instead of duplicating it for `E` and `F`.",
+      "benefit": "This removes about 25 lines of duplicated closed-graph reasoning and the repeated scalar-tower boilerplate. The two matrix CLM constructions then share one visible fact: matrix rows give continuous coordinate maps. A reader sees why the Banach and Fréchet versions agree.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/FrechetShift.lean",
+          "declaration": "IsFrechetSpace.continuous_of_pointwise_coord_continuous",
+          "excerpt": "have hgraph : (T.graph : Set (E × F)) = ⋂ i : ι, {p : E × F | φ i (T p.1) = φ i p.2} := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/FrechetShift.lean",
+          "declaration": "isScalarTower_real_of_rcLike",
+          "excerpt": "IsScalarTower ℝ 𝕜 M := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/BKSpace.lean",
+          "declaration": "matrixTransformCLM",
+          "excerpt": "have hrow : ∀ z : E, ιF (L z) n = betaDualCLM hE (hA'.1 n) z := fun z ↦ by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/LocallyConvex/Completion.lean",
+          "declaration": "IsFrechetSpace.of_normed",
+          "excerpt": "[NormedSpace 𝕜 E] [CompleteSpace E] : IsFrechetSpace 𝕜 E :="
+        }
+      ]
+    },
+    {
+      "declaration": "betaDual_add_mem, betaDual_smul_mem, betaDualNorm_smul, betaDualNorm_add_le",
+      "start_line": 899,
+      "end_line": 927,
+      "excerpt": "have hfn : (fun k ↦ (c • a) k * ι x k) = c • (fun k ↦ a k * ι x k) := by",
+      "problem": "The row-linearity facts `(a+b)·x = a·x + b·x` and `(c•a)·x = c•(a·x)` are reproved four times. Two of these are as membership in `betaDual` (`betaDual_add_mem`, `betaDual_smul_mem`). The other two are as `seriesLim` identities inside `betaDualNorm_smul` and `betaDualNorm_add_le`. Each copy re-proves the same pointwise function identity by `ext k; simp` and then applies `seriesLim_add` or `seriesLim_smul`. `betaDualNorm_smul` and `betaDualNorm_add_le` also each build a `heq` about `betaDualCLM`, which are really the lemmas `betaDualCLM (c • a) = c • betaDualCLM a` and `betaDualCLM (a + b) = …`.",
+      "proposed_change": "Add `betaDualCLM_smul (hE) (c) (ha) : betaDualCLM hE (betaDual_smul_mem c ha) = c • betaDualCLM hE ha` and `betaDualCLM_add (hE) (ha) (hb) : betaDualCLM hE (betaDual_add_mem ha hb) = betaDualCLM hE ha + betaDualCLM hE hb`, with the current `heq` proofs. Then `betaDualNorm_smul` is `rw [betaDualNorm_eq_norm_betaDualCLM …, betaDualNorm_eq_norm_betaDualCLM …, betaDualCLM_smul, norm_smul]`, and `betaDualNorm_add_le` is `rw [… , betaDualCLM_add]; exact norm_add_le _ _`. Optionally put the pointwise function identities into two small lemmas (`mul_add`-style for rows) that `betaDual_add_mem`, `betaDual_smul_mem` and the CLM lemmas all use.",
+      "benefit": "The norm lemmas read as their textbook proofs: norm of a sum or scalar multiple of the functionals. The algebraic identity is maintained in one place. The new CLM lemmas can also be used by downstream files. This is a modest gain compared with the other findings.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/BKSpace.lean",
+          "declaration": "betaDual_smul_mem",
+          "excerpt": "have hfn : (fun k ↦ (c • a) k * x k) = c • (fun k ↦ a k * x k) := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Analysis/SequenceSpace/BKSpace.lean",
+          "declaration": "betaDualNorm_add_le",
+          "excerpt": "have hfn : (fun k ↦ (a + b) k * ι x k) ="
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 20,
+    "cache_creation_input_tokens": 84189,
+    "cache_read_input_tokens": 596640,
+    "output_tokens": 16188,
+    "output_tokens_details": {
+      "thinking_tokens": 4761
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 84189
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.43205650000000007,
+  "duration_ms": 112363,
+  "turns": 18,
+  "attempts": 1,
+  "judged": "2026-12-07T17:54:09",
+  "unit": "file",
+  "source_sha256": "d66d476fbdf4ca910567a4a5348e5bc5eb6e3db0f1fd82c65cd60188731c8ac0",
+  "rubric": "repeated-proof-machinery"
+}

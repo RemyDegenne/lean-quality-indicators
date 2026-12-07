@@ -1,0 +1,100 @@
+{
+  "id": "formal-papers-file-0064",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "I read the whole file and concentrated on proof blocks that are repeated. I did not search for existing Mathlib or PaperLib replacements. The proposed lemmas are untested sketches and have not been compiled. Most repeated blocks are routine measurability plumbing such as `(measurable_pi_apply j).comp ...`, which I skipped. The theorem `isLQSpectralAssump_mul_diag` and the definitional lemmas are not duplicated. Two repetitions were substantial enough to report. The first is the vanishing diagonal of the mean matrix, which appears three times. The second is the bound on ‖Q_i s_i − θ_i‖ together with the qMax setup, which appears twice.",
+  "findings": [
+    {
+      "declaration": "tendsto_dynPopGradDyn_ae / epsNash_dynPop_real_le / integral_tildeA_eq (zero diagonal of the expected matrix)",
+      "start_line": 1033,
+      "end_line": 1041,
+      "excerpt": "  have hAbar_diag : ∀ i, Abar i i = 0 := by\n    intro i\n    rw [← hA_mean 0 i i]\n    have h0 : (fun ω ↦ A 0 ω i i) =ᵐ[μ] fun _ ↦ 0 := by\n      filter_upwards [hA_mat 0] with ω hω using hω.2 i\n    rw [integral_congr_ae h0, integral_zero]",
+      "problem": "The argument that the mean matrix has zero diagonal is repeated verbatim in two theorems: `tendsto_dynPopGradDyn_ae` (1033–1041) and `epsNash_dynPop_real_le` (1192–1200). Both blocks also derive `hAPbar_diag` the same way. `integral_tildeA_eq` (596–600) contains a third copy of the same argument, which shows A_ii = 0 a.s. and so ∫A_ii = 0. This is the same measure-theoretic step each time: an a.s. identity is transferred through `integral_congr_ae`, and `integral_zero` finishes it.",
+      "proposed_change": "Add one private lemma next to `integral_tildeA_eq`. Its statement is: `lemma meanMatrix_diag_eq_zero {μ} {A : Ω → Matrix (Fin N) (Fin N) ℝ} {Abar} (hA_mat : ∀ᵐ ω ∂μ, IsNonnegNoSelfLoopMatrix (A ω)) (hA_mean : ∀ i j, ∫ ω, A ω i j ∂μ = Abar i j) (i) : Abar i i = 0`. The proof is the existing 4-line block: rewrite with `← hA_mean i i`, use `hω.2 i` under `filter_upwards`, then `integral_congr_ae` and `integral_zero`. A second lemma can package the product step, for example `lemma mul_diag_apply_self_zero (hD : ∀ i j, i ≠ j → D i j = 0) (h : ∀ i, M i i = 0) i : (M * D) i i = 0`, proved from `mul_apply_of_diag_right` and `zero_mul`. Then `integral_tildeA_eq` can use `have hAii := meanMatrix_diag_eq_zero hA_mat hA_mean i`. In both theorems, `hAbar_diag` becomes `fun i ↦ meanMatrix_diag_eq_zero (hA_mat 0) (hA_mean 0) i`, and `hAPbar_diag` becomes one application of the second lemma.",
+      "benefit": "This removes about 20 duplicated lines and puts the fact \"mean of a loopless random matrix is loopless\" in one named place. The two main theorems then show only their own structure. Any change to the hypotheses, such as relaxing the a.s. assumption, is made once.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2309.07871/Papers/arxiv_2309_07871/DynamicPopulation.lean",
+          "declaration": "epsNash_dynPop_real_le",
+          "excerpt": "    rw [mul_apply_of_diag_right Abar Pbar hPbar.2 i i, hAbar_diag i, zero_mul]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2309.07871/Papers/arxiv_2309_07871/DynamicPopulation.lean",
+          "declaration": "integral_tildeA_eq",
+          "excerpt": "filter_upwards [hA_mat] with ω hω using hω.2 i"
+        }
+      ]
+    },
+    {
+      "declaration": "dynPop_perturbation_sq_le and dynPop_inner_condExp_zero (bound on ‖Q_i s_i − θ_i‖ and qMax setup)",
+      "start_line": 725,
+      "end_line": 733,
+      "excerpt": "          have hQ_diff : ‖(Q i).toEuclideanLin (sk i) - θ i‖ ≤\n              qMax * strategyMaxNorm Sbar + θ_max := by\n            calc ‖(Q i).toEuclideanLin (sk i) - θ i‖\n                ≤ ‖(Q i).toEuclideanLin (sk i)‖ + ‖θ i‖ := norm_sub_le _ _",
+      "problem": "The same bounding argument is written out twice. The first copy is `hQ_diff` in `dynPop_perturbation_sq_le` (725–733). The second is `hQv_bdd` in `dynPop_inner_condExp_zero` (915–924). Both show ‖Q_i s_i − θ_i‖ ≤ qMax·strategyMaxNorm Sbar + θ_max. The argument is the triangle inequality, then `le_opNorm`, then monotonicity through `hq_le` and `norm_le_strategyMaxNorm`. Both lemmas also redefine `qMax` and re-prove `hq_le` and `hqMax_nonneg` (lines 663 and 802). `tendsto_dynPopGradDyn_ae` defines `qMax` a third time. It also repeats the `invSum` / `hinv_le` boilerplate that `dynPop_perturbation_sq_le` has.",
+      "proposed_change": "Add a private lemma. Its statement is: `lemma norm_Qs_sub_theta_le {N n} (Q) (θ) {Sbar θ_max} (hS : IsLQStrategySetAssump S Sbar) (hθ : ∀ i, ‖θ i‖ ≤ θ_max) {s : NetworkStrategy N n} (hs : s ∈ GameTheory.piLpStrategySet S) (i) : ‖(Q i).toEuclideanLin (s i) - θ i‖ ≤ (∑ r, ‖(Q r).toEuclideanLin.toContinuousLinearMap‖) * strategyMaxNorm Sbar + θ_max`. Its proof combines `norm_sub_le`, `ContinuousLinearMap.le_opNorm`, `Finset.single_le_sum` for the qMax comparison, and `hS.norm_le_strategyMaxNorm (hs i)`. Both use sites then become `norm_Qs_sub_theta_le Q θ hS hθ hsk i` and `norm_Qs_sub_theta_le Q θ hS hθ (hs_mem ω) i`. Optionally, add one `qMax` definition or a lemma `opNorm_le_sum` for `hq_le`, together with `invSum` and its `single_le_sum` bound, so the three theorems stop re-proving them. The hypotheses `hS` and `hsk` are already in scope at both uses, and the lemma needs no extra imports.",
+      "benefit": "The estimate is stated and proved once. The two long calc chains become one-line calls, and the roughly 6 lines of qMax boilerplate per lemma disappear. A reader can tell that both bounds are the same constant. If the constant is tightened later, it is changed in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2309.07871/Papers/arxiv_2309_07871/DynamicPopulation.lean",
+          "declaration": "dynPop_inner_condExp_zero",
+          "excerpt": "    have hQv_bdd : ∀ ω, ‖(Q i).toEuclideanLin (s k ω i) - θ i‖ ≤\n        qMax * strategyMaxNorm Sbar + θ_max := by"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2309.07871/Papers/arxiv_2309_07871/DynamicPopulation.lean",
+          "declaration": "dynPop_inner_condExp_zero",
+          "excerpt": "  have hq_le : ∀ i : Fin N, ‖(Q i).toEuclideanLin.toContinuousLinearMap‖ ≤ qMax := fun i ↦"
+        }
+      ]
+    },
+    {
+      "declaration": "dynPop_perturbation_sq_le (hAt_le) and dynPop_inner_condExp_zero (hAt_int): bound on the importance-weighted entry Ã_ij",
+      "start_line": 689,
+      "end_line": 696,
+      "excerpt": "              calc (Pbar i i)⁻¹ * (Pk i i * Ak i j * Pk j j)\n                  ≤ (Pbar i i)⁻¹ * 1 :=\n                    mul_le_mul_of_nonneg_left hprod_mem.2 (inv_nonneg.mpr (hPbar.pos i).le)",
+      "problem": "Both proofs show that the importance-weighted entry Ã_ij = (1/P̄_ii)·P_ii A_ij P_jj lies in [0, (P̄_ii)⁻¹]. The first proof is `hAt_nonneg` and `hAt_le` at 683–696. The second is the `Integrable.of_bound` argument at 862–870. Each re-derives `hprod_mem` from `mul_mem_Icc`, `hPk.mem_Icc` and `hAk.1`. Each then re-runs the same `one_div`, `Matrix.of_apply`, `mul_le_mul_of_nonneg_left`, `mul_one` calc.",
+      "proposed_change": "Add a private lemma: `lemma atilde_entry_mem {Ak Pk Pbar} (hAk : IsNonnegNoSelfLoopMatrix Ak) (hPk : IsDiagIndicatorMatrix Pk) (hPbar : IsDiagPosProbMatrix Pbar) (i j) : (1 / Pbar i i) * (Pk i i * Ak i j * Pk j j) ∈ Set.Icc (0 : ℝ) (Pbar i i)⁻¹`. The proof gets the product in [0,1] from `mul_mem_Icc`, then multiplies by the nonnegative `(Pbar i i)⁻¹`. `hAt_nonneg` and `hAt_le` then follow from this lemma and `hinv_le i`. The `Integrable.of_bound` goal becomes `by rw [Real.norm_of_nonneg (atilde_entry_mem ..).1]; exact (atilde_entry_mem ..).2`.",
+      "benefit": "This removes two parallel calc blocks of about 10 lines each, and the bound on Ã_ij is stated in one place. A future change to the Ã definition, for example a different normalisation, would then need only one proof update.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2023/arxiv/2309.07871/Papers/arxiv_2309_07871/DynamicPopulation.lean",
+          "declaration": "dynPop_inner_condExp_zero",
+          "excerpt": "      calc (Pbar i i)⁻¹ * (P k ω i i * A k ω i j * P k ω j j)\n          ≤ (Pbar i i)⁻¹ * 1 :="
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 50959,
+    "cache_read_input_tokens": 154998,
+    "output_tokens": 6497,
+    "output_tokens_details": {
+      "thinking_tokens": 594
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 50959
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2078833,
+  "duration_ms": 41879,
+  "turns": 12,
+  "attempts": 1,
+  "judged": "2026-12-07T17:47:27",
+  "unit": "file",
+  "source_sha256": "3364f4276bce29d7254cb753e8eb1eb412a4e32095d6f99b08050a059e8d7e91",
+  "rubric": "repeated-proof-machinery"
+}

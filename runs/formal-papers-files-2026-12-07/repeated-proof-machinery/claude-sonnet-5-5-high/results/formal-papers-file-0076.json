@@ -1,0 +1,89 @@
+{
+  "id": "formal-papers-file-0076",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole target file and compared its proof blocks with the sibling files in arxiv/2402.06412 (M3PL.lean, M3.lean, MarinaP.lean, Compressors.lean). The log/ceil \"iterations to reach ε\" reasoning is duplicated between this file and M3PL.lean: one private lemma is copied verbatim, a case analysis is inlined here but factored there, and a ceiling bound is repeated with a different constant. Neither file imports the other, so a shared lemma would need a small common module that both import. The common ancestors are Compressors and StochasticExecution, and Mathlib's Real.log files are already imported. Inside the target, the PL step proof (hpl_term, hW_le) and the two similar-looking γ-bound derivations are short or used once, so I did not report them. I did not check the M3.lean or MarinaP.lean ceiling bounds (lines 238 and 645-653) closely. Nothing was compiled, so the proposed statements are sketches that follow the existing proofs.",
+  "findings": [
+    {
+      "declaration": "one_sub_pow_mul_le_eps (private) and the hT_log block of cor_marinap_pl_perm",
+      "start_line": 158,
+      "end_line": 171,
+      "excerpt": "private lemma one_sub_pow_mul_le_eps {x Ψ0 ε : ℝ} {T : ℕ}\n    (hx0 : 0 < x) (hx1 : x ≤ 1) (hΨ0 : 0 ≤ Ψ0) (hε : 0 < ε)\n    (hT : Real.log (Ψ0 / ε) / x ≤ (T : ℝ)) : (1 - x) ^ T * Ψ0 ≤ ε := by",
+      "problem": "The same private lemma exists verbatim in M3PL.lean, which does not import this file. The whole \"PL rate gives (1-γμ)^T Ψ0 ≤ ε\" argument is repeated as well. In M3PL.lean it is packaged as `m3_pl_log_ceil_bound`: a case split on Ψ0/ε ≤ 1, then `Real.log_nonpos`, then `(γμ)⁻¹ ≤ cM` combined with `Nat.le_ceil`, then `one_sub_pow_mul_le_eps`. Here the same case split is inlined as `hT_log` (lines 231-243) inside the corollary. The exp-bound proof and the log case analysis are therefore maintained twice, and a fix in one copy will not reach the other.",
+      "proposed_change": "Move one lemma into a small shared module imported by both files (for example Papers/arxiv_2402_06412/PLRates.lean, importing `Mathlib.Analysis.SpecialFunctions.Log.Basic` and imported by MarinaPPL and M3PL). Statement: `lemma pl_geometric_le_eps {x Ψ0 ε cM : ℝ} {T : ℕ} (hx0 : 0 < x) (hx1 : x ≤ 1) (hΨ0 : 0 ≤ Ψ0) (hε : 0 < ε) (hinv : x⁻¹ ≤ cM) (hT : ⌈cM * Real.log (Ψ0 / ε)⌉₊ ≤ T) : (1 - x) ^ T * Ψ0 ≤ ε`. Proof: take the body of `m3_pl_log_ceil_bound` and inline the current `one_sub_pow_mul_le_eps` as a `have` (or keep it as a private helper of the new file). Rewritten uses: (a) in `cor_marinap_pl_perm`, delete `hT_log` and the private lemma, and finish with `⟨(hpl.1 T).1, hbound_T.trans (pl_geometric_le_eps (mul_pos hγ_pos hμ_pos) hγμ_le hinv_le hΨ0_nn hε hT)⟩`, using the existing `hinv_le : (γ * μ)⁻¹ ≤ M` and `hT : T0 ≤ T` (T0 is by definition `⌈M * log (Ψ0/ε)⌉₊`). (b) In M3PL, replace `m3_pl_log_ceil_bound` and its private helper by the shared lemma, with `hT0` discharged by `subst`/`hT0 ▸ hT`.",
+      "benefit": "One proof of the exponential-decay-to-ε step replaces two copies and one inlined variant. Both PL corollaries reduce to checking `(γμ)⁻¹ ≤ cM`, and the log/ceil edge cases (Ψ0/ε ≤ 1, Ψ0 = 0) are handled in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.06412/Papers/arxiv_2402_06412/M3PL.lean",
+          "declaration": "one_sub_pow_mul_le_eps",
+          "excerpt": "private lemma one_sub_pow_mul_le_eps {x Ψ0 ε : ℝ} {T : ℕ}\n    (hx0 : 0 < x) (hx1 : x ≤ 1) (hΨ0 : 0 ≤ Ψ0) (hε : 0 < ε)"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.06412/Papers/arxiv_2402_06412/M3PL.lean",
+          "declaration": "m3_pl_log_ceil_bound",
+          "excerpt": "refine one_sub_pow_mul_le_eps hγμ0 hγμ1 hΨ0 hε ?_\n  rcases le_or_gt (Ψ0 / ε) 1 with hle1 | hgt1"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.06412/Papers/arxiv_2402_06412/MarinaPPL.lean",
+          "declaration": "cor_marinap_pl_perm",
+          "excerpt": "have hT_log : Real.log (Ψ0 / ε) / (γ * μ) ≤ (T : ℝ) := by\n    rcases le_or_gt (Ψ0 / ε) 1 with hle1 | hgt1"
+        }
+      ]
+    },
+    {
+      "declaration": "pl_log_ceil_commCost_bound (hT_le / hc block)",
+      "start_line": 263,
+      "end_line": 270,
+      "excerpt": "have hc : (⌈M * Real.log (Ψ0 / ε)⌉₊ : ℝ) ≤ M * max 0 (Real.log (Ψ0 / ε)) + 1 := by\n      rcases le_or_gt (M * Real.log (Ψ0 / ε)) 0 with h0 | h0",
+      "problem": "The bound that the iteration count `max 1 ⌈K * log (Ψ0/ε)⌉₊` is at most `K * max 0 (log (Ψ0/ε)) + 1` is proved here with a case split on the sign (`Nat.ceil_eq_zero`, `Nat.ceil_lt_add_one`, `max_le`). The same block appears in M3PL.lean with K = 120 * M. It is a nontrivial ceiling/max argument written out twice, and it is buried inside a communication-cost lemma.",
+      "proposed_change": "Add a shared lemma next to the one in the previous finding: `lemma cast_max_one_ceil_le {K a : ℝ} (hK : 0 ≤ K) : ((max 1 ⌈K * a⌉₊ : ℕ) : ℝ) ≤ K * max 0 a + 1`. Proof: the existing `hc` argument (case `K * a ≤ 0` versus `0 < K * a`), then `max_le` with `1 ≤ K * max 0 a + 1` from `mul_nonneg hK (le_max_left 0 a)`. Use in `pl_log_ceil_commCost_bound`: `hT_le := cast_max_one_ceil_le hM_nn`, after unfolding `T` and `M`. Use in M3PL: `cast_max_one_ceil_le (K := 120 * M) h120M`, replacing `hT_le1`.",
+      "benefit": "The two corollaries (MARINA-P and M3) share one verified ceiling bound. The communication-cost lemmas become shorter and more readable, and the constants (1 versus 120) are visibly the only difference.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.06412/Papers/arxiv_2402_06412/M3PL.lean",
+          "declaration": "cor_m3_pl_perm_comm (hT_le1 block; theorem name not read, see location line 634)",
+          "excerpt": "have hc : (⌈120 * M * Real.log (Ψ0 / ε)⌉₊ : ℝ) ≤\n        120 * M * max 0 (Real.log (Ψ0 / ε)) + 1 := by\n      rcases le_or_gt (120 * M * Real.log (Ψ0 / ε)) 0 with h0 | h0"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2024/arxiv/2402.06412/Papers/arxiv_2402_06412/MarinaPPL.lean",
+          "declaration": "pl_log_ceil_commCost_bound",
+          "excerpt": "· rw [Nat.ceil_eq_zero.mpr h0, Nat.cast_zero]; positivity"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 37189,
+    "cache_read_input_tokens": 145624,
+    "output_tokens": 7248,
+    "output_tokens_details": {
+      "thinking_tokens": 2082
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 37189
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1800389,
+  "duration_ms": 47380,
+  "turns": 13,
+  "attempts": 1,
+  "judged": "2026-12-07T17:53:01",
+  "unit": "file",
+  "source_sha256": "ee45eb67df30bf695f21d2b2a594f1029ad2ae71ed582fcd46418a4366ab297f",
+  "rubric": "repeated-proof-machinery"
+}

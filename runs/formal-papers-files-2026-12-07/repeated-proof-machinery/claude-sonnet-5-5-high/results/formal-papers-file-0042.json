@@ -1,0 +1,89 @@
+{
+  "id": "formal-papers-file-0042",
+  "lib": "formal-papers",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file, focusing on the Section 2 multiplier and growth-bound machinery and the Section 3 Lyapunov proofs. I checked candidate duplications by reading the relevant blocks. I rejected short Kronecker entrywise `ext ... ring` computations and the Young-inequality step, which is already shared by `mul_dotProduct_mulVec_le_young`. I did not compile anything, so the proposed lemmas and rewrites are untested sketches. The unstated assumption is that `unstackVec_apply` and `unstackVec` behave as used in the existing `simp only` calls.",
+  "findings": [
+    {
+      "declaration": "stateErrCLM and updateBasisCLM (linearity proofs of map_add'/map_smul')",
+      "start_line": 406,
+      "end_line": 471,
+      "excerpt": "· have hsub : ∀ j : Fin n,\n              G.adjMatrix ℝ i j • (unstackVec (u + v) i - unstackVec (u + v) j) =",
+      "problem": "Both `stateErrCLM` and `updateBasisCLM` rebuild the linearity of the same aggregator `v ↦ ∑ j, adj i j • (unstackVec v i - unstackVec v j)`. Each repeats the pointwise additivity lemma (`hsub`) and homogeneity lemma (`hsmul`), each proved by `ext; simp only [...]; ring`, and then re-runs the same `Finset.sum_add_distrib`/`Finset.smul_sum` plus `mulVec_add`/`mulVec_smul` rewriting. That is four copies of the linearity argument for a single underlying linear map. Only the outer post-composition differs, either `B *ᵥ (α • feedbackGain B P *ᵥ ·)` or `Pi.single i (Pi.single k ((Bᵀ *ᵥ (P *ᵥ ·)) l))`.",
+      "proposed_change": "Prove the aggregator linear once. Define `adjDiffLM (G) (i : Fin n) : (Fin n × Fin p → ℝ) →ₗ[ℝ] (Fin p → ℝ)` with `toFun v := ∑ j, G.adjMatrix ℝ i j • (unstackVec v i - unstackVec v j)`. For `map_add'` and `map_smul'`, use `Finset.sum_add_distrib` and `Finset.smul_sum` after the two `ext; simp [unstackVec_apply]; ring` pointwise facts, stated once as `Pi` identities. Alternatively write it as `∑ j, adj i j • (proj_i - proj_j)` composed with `unstackVec`. Then build `stateErrCLM` as the pre-composed linear map `(LinearMap.pi/prodMap)` of `B.mulVecLin ∘ (α • feedbackGain.mulVecLin) ∘ adjDiffLM G i` with a zero second component. Build `updateBasisCLM` from `(LinearMap.proj l) ∘ (Bᵀ.mulVecLin ∘ P.mulVecLin ∘ adjDiffLM G i)` followed by `LinearMap.single` twice. `map_add'`/`map_smul'` then come from composition and no longer need hand proofs. `stateErrCLM_apply`/`updateBasisCLM_apply` stay `rfl`-style or become simp lemmas, so `quantizedErrMultiplier_apply` is unaffected.",
+      "benefit": "This removes about 40 lines of duplicated hand-written linearity proofs and gives one reusable lemma for the neighbour-difference operator. A reader sees that the two multipliers differ only in post-composition, and any change to the Laplacian-action formula is made in one place.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.07203/Papers/arxiv_2506_07203/QuantizedConsensus.lean",
+          "declaration": "updateBasisCLM",
+          "excerpt": "· have hsub : ∀ j : Fin n,\n              G.adjMatrix ℝ i j • (unstackVec (u + v) i - unstackVec (u + v) j) ="
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.07203/Papers/arxiv_2506_07203/QuantizedConsensus.lean",
+          "declaration": "stateErrCLM",
+          "excerpt": "· have hsmul : ∀ j : Fin n,\n              G.adjMatrix ℝ i j • (unstackVec (c • v) i - unstackVec (c • v) j) ="
+        }
+      ]
+    },
+    {
+      "declaration": "exists_quantizedConsensusKrasovskiiSol (growth bound hg₀_growth: hstate_le, hupd_le)",
+      "start_line": 686,
+      "end_line": 774,
+      "excerpt": "have hpe : ‖z.2 i - θ i‖ ≤ ‖z‖ + ‖θ‖ := by\n        linarith [norm_sub_le (z.2 i) (θ i), (norm_le_pi_norm z.2 i).trans hz2,",
+      "problem": "The linear growth bound repeats one argument many times: bound `‖M *ᵥ w‖` by `norm_mulVec_le`, bound the absolute entry-sum by a constant (`hΦ_sum_le`, `hΦt_sum_le`, `hgi_le`, `hrow`, `hcA_nn` and similar), bound `‖w‖`, then combine with `mul_le_mul_of_nonneg_right/left` and `le_trans`. It appears in `h1`, `h2`, `h3`, `h4`, `hP_le`, `hBt_le`, `hgrad_le` and `hgram_le`. The bound `‖z.2 i - θ i‖ ≤ ‖z‖ + ‖θ‖` is proved twice (`hpe` in `hstate_le` via `paramErr_apply`, and again in `hupd_le`). The row-to-total bound by `Finset.single_le_sum` is written out three times, for `cAdj`, `cGram` and in `norm_mulVec_le`, and the nonnegativity of each abs-sum constant is reproved seven times (`hcA_nn` … `hcGram_nn`). The result is a ~90-line proof in which the structure is hard to see.",
+      "proposed_change": "Introduce a private entry-sum constant `absSum (M : Matrix ι₁ ι₂ ℝ) : ℝ := ∑ a, ∑ b, |M a b|` with `absSum_nonneg`. Prove `norm_mulVec_le_of_absSum_le {M v c w} (hc : absSum M ≤ c) (hv : ‖v‖ ≤ w) (hc0 : 0 ≤ c) : ‖M *ᵥ v‖ ≤ c * w`. The proof is `(norm_mulVec_le M v).trans (mul_le_mul hc hv (norm_nonneg _) hc0)`, so it strengthens the existing `norm_mulVec_le`. Add `absSum_le_of_entry_le (h : ∀ a b, |M a b| ≤ C) : absSum M ≤ card ι₁ * card ι₂ * C`. Add `norm_sub_param_le : ‖z.2 i - θ i‖ ≤ ‖z‖ + ‖θ‖`, or state `hpe` once before `hstate_le` and `hupd_le` and reuse it. Add `row_absSum_le (f : Fin n → ...)` for the `single_le_sum` steps. Then `h1`, `h2`, `hP_le`, `hBt_le`, `hgrad_le` and `hgram_le` each become one application of `norm_mulVec_le_of_absSum_le`. `hΦ_sum_le`/`hΦt_sum_le` are one use of `absSum_le_of_entry_le`, with `Matrix.transpose` handled by `absSum_transpose` or by using `hCΦ` directly. The constants `cA…cGram` become `absSum A`, … and their nonnegativity comes from `absSum_nonneg`.",
+      "benefit": "It replaces many near-identical 3–5 line chains by one-line applications, makes it clear that the bound is a chain of operator-norm estimates, removes the duplicated `hpe` and the seven `*_nn` facts, and makes the constants easier to adjust if the structure of the drift changes.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.07203/Papers/arxiv_2506_07203/QuantizedConsensus.lean",
+          "declaration": "norm_mulVec_le",
+          "excerpt": "private lemma norm_mulVec_le {d₁ d₂ : ℕ} (M : Matrix (Fin d₁) (Fin d₂) ℝ) (v : Fin d₂ → ℝ) :\n    ‖M *ᵥ v‖ ≤ (∑ a : Fin d₁, ∑ b : Fin d₂, |M a b|) * ‖v‖"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.07203/Papers/arxiv_2506_07203/QuantizedConsensus.lean",
+          "declaration": "exists_quantizedConsensusKrasovskiiSol",
+          "excerpt": "have hpe : ‖paramErr z.2 θ i‖ ≤ ‖z‖ + ‖θ‖ := by\n        rw [paramErr_apply]"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers-2025/arxiv/2506.07203/Papers/arxiv_2506_07203/QuantizedConsensus.lean",
+          "declaration": "exists_quantizedConsensusKrasovskiiSol",
+          "excerpt": "have hgi_le : (∑ a : Fin m, ∑ b : Fin m, |historyGram Φ tHist xHist i a b|) ≤ cGram :=\n        Finset.single_le_sum"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 67760,
+    "cache_read_input_tokens": 260849,
+    "output_tokens": 6227,
+    "output_tokens_details": {
+      "thinking_tokens": 1767
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 67760
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.2577749,
+  "duration_ms": 42705,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T17:40:42",
+  "unit": "file",
+  "source_sha256": "4113fe9c94865f0a9b23755564b61ab0036d95f9eaf942b9e91faee444f2dcff",
+  "rubric": "repeated-proof-machinery"
+}

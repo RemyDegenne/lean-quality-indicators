@@ -1,0 +1,84 @@
+{
+  "id": "paperlib-file-0099",
+  "lib": "paperlib",
+  "verdict": "findings_found",
+  "coverage": "complete",
+  "review_notes": "Read the whole file and the supporting Mathlib lemma locations (OrthonormalBasis.sum_repr). Checked repeated reasoning across the coordinate-expansion lemmas, the shape-operator bridge, and the saddle/degenerate witnesses. I did not check that the proposed lemmas compile. The matrix-calculus section and the TFAE/injectivity chain had no non-trivial repetition. The saddle finding is weaker, because its repeated block is a short product-rule calculation.",
+  "findings": [
+    {
+      "declaration": "ParametricSurface.firstFundForm_mulVec_shapeOperator_apply (and fderiv_eq_sum_paramTangent)",
+      "start_line": 636,
+      "end_line": 655,
+      "excerpt": "have hv : ∑ j : Fin 2, v j • EuclideanSpace.single j (1 : ℝ) = v := by\n            simpa [EuclideanSpace.basisFun_apply] using\n              (EuclideanSpace.basisFun (Fin 2) ℝ).sum_repr v",
+      "problem": "The private lemma redoes coordinate-expansion reasoning that the file already proves. (1) The `hv` block (expand `v` in the standard basis via `sum_repr`) is repeated verbatim, up to the bound-variable name, from `fderiv_eq_sum_paramTangent`. (2) `hLHS` re-derives `(I *ᵥ w) i = ⟪Dσ w, Dσ eᵢ⟫` by expanding `Dσ w` in tangents, with a hand-written `calc`. That is exactly `inner_fderiv_eq_dotProduct_firstFundForm_mulVec`, specialised to `v := single i 1`. Maintenance suffers because the same expansion is proved in three places.",
+      "proposed_change": "Add a small private lemma before `fderiv_eq_sum_paramTangent`: `theorem sum_smul_single_eq (v : ℝ²) : ∑ i : Fin 2, v i • EuclideanSpace.single i (1 : ℝ) = v`, proved by `simpa [EuclideanSpace.basisFun_apply] using (EuclideanSpace.basisFun (Fin 2) ℝ).sum_repr v`. Rewrite `fderiv_eq_sum_paramTangent` as `by rw [← map_smul_sum ...]` or the existing `calc` with `rw [sum_smul_single_eq]`, and replace the inner `hv` at lines 652-655 with `rw [sum_smul_single_eq]`. Also derive `hLHS` from the existing lemma: `have := inner_fderiv_eq_dotProduct_firstFundForm_mulVec σ p (EuclideanSpace.single i 1) (S v)`, then `simpa [real_inner_comm] using this.symm`, reducing `ofLp (single i 1) ⬝ᵥ (M *ᵥ x)` to `(M *ᵥ x) i` with `simp`. This deletes the 8-line `calc` for `hLHS`. Both uses keep their current hypotheses (`σ`, `p`, `v` arbitrary).",
+      "benefit": "The basis-expansion fact is stated and proved once. The Weingarten bridge then shows only its mathematical content (shape-operator identity and symmetry of the second fundamental form). It no longer duplicates the first-fundamental-form/tangent expansion already available as a theorem.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/DifferentialGeometry/ParametricSurface/Basic.lean",
+          "declaration": "ParametricSurface.fderiv_eq_sum_paramTangent",
+          "excerpt": "have hv : ∑ i : Fin 2, v i • EuclideanSpace.single i (1 : ℝ) = v := by\n    simpa [EuclideanSpace.basisFun_apply] using (EuclideanSpace.basisFun (Fin 2) ℝ).sum_repr v"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/DifferentialGeometry/ParametricSurface/Basic.lean",
+          "declaration": "ParametricSurface.inner_fderiv_eq_dotProduct_firstFundForm_mulVec",
+          "excerpt": "inner ℝ (fderiv ℝ σ p v) (fderiv ℝ σ p w) =\n      ofLp v ⬝ᵥ (firstFundForm σ p *ᵥ ofLp w)"
+        }
+      ]
+    },
+    {
+      "declaration": "ParametricSurface.fderiv_saddle_surface and normalCross_degenerate_zero",
+      "start_line": 761,
+      "end_line": 766,
+      "excerpt": "have hq0 : HasFDerivAt (fun p ↦ P0 p * P0 p) ((2 * q 0) • P0) q := by\n    convert (P0.hasFDerivAt (x := q)).mul (P0.hasFDerivAt (x := q)) using 1\n    ext v; simp [P0]; ring",
+      "problem": "The Fréchet derivative of the square of a coordinate projection, `x ↦ (P_i x)*(P_i x)` with derivative `(2 * q i) • P_i`, is proved three times. `hq0` and `hq1` in `fderiv_saddle_surface` are the same proof with the index changed. `hd0` in `normalCross_degenerate_zero` redoes the product rule for `P0 * P0` at `0`. The same `P0`/`P1`/`e0`/`e1`/`e2` setup and the `funext p; ext k; fin_cases k` decomposition of `toLp 2 ![…]` are also repeated in `fderiv_saddle_surface`, `paramSecondDeriv_saddle_zero` and `normalCross_degenerate_zero`.",
+      "proposed_change": "Add a private lemma, `private lemma hasFDerivAt_proj_mul_self (i : Fin 2) (q : ℝ²) : HasFDerivAt (fun p : ℝ² ↦ p i * p i) ((2 * q i) • PiLp.proj (p := 2) (𝕜 := ℝ) (fun _ : Fin 2 ↦ ℝ) i) q`. Prove it with the existing `convert … .mul …; ext v; simp; ring` script, parametrised by `i`. Then `hq0 := hasFDerivAt_proj_mul_self 0 q` and `hq1 := hasFDerivAt_proj_mul_self 1 q`. In `normalCross_degenerate_zero`, use it at `q = 0` and finish with `simpa using (hasFDerivAt_proj_mul_self 0 0).smul_const e0` (the coefficient `2 * 0` simplifies to `0`). The statements stay as they are, and the `P0`, `P1` lets still work because they are definitionally the projections.",
+      "benefit": "The product-rule computation for the squared coordinate is written once, with the `ext v; simp; ring` step. The witness proofs then contain only surface-specific bookkeeping, and any change to the projection API needs one fix instead of three.",
+      "evidence": [
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/DifferentialGeometry/ParametricSurface/Basic.lean",
+          "declaration": "ParametricSurface.fderiv_saddle_surface",
+          "excerpt": "have hq1 : HasFDerivAt (fun p ↦ P1 p * P1 p) ((2 * q 1) • P1) q := by\n    convert (P1.hasFDerivAt (x := q)).mul (P1.hasFDerivAt (x := q)) using 1\n    ext v; simp [P1]; ring"
+        },
+        {
+          "path": "/tmp/lean-quality-indicators/repos/deepmind/formal-papers/PaperLib/Geometry/DifferentialGeometry/ParametricSurface/Basic.lean",
+          "declaration": "ParametricSurface.normalCross_degenerate_zero",
+          "excerpt": "simpa [P0] using ((P0.hasFDerivAt (x := 0)).mul (P0.hasFDerivAt (x := 0))).smul_const e0"
+        }
+      ]
+    }
+  ],
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "backend": "claude",
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 34238,
+    "cache_read_input_tokens": 107476,
+    "output_tokens": 5753,
+    "output_tokens_details": {
+      "thinking_tokens": 1844
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 34238
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "cost_usd": 0.1538886,
+  "duration_ms": 37130,
+  "turns": 7,
+  "attempts": 1,
+  "judged": "2026-12-07T18:01:33",
+  "unit": "file",
+  "source_sha256": "0d5fe620c27954f677878fb37cbc0b20a63c43ec0f2e53b6802a56a80844b915",
+  "rubric": "repeated-proof-machinery"
+}
